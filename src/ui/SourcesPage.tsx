@@ -5,6 +5,7 @@
 
 import { homeHref } from '../app/router';
 import { useLoaded } from '../app/useLoaded';
+import { warmStill } from '../stage/engines';
 import { PageTitle } from './PageTitle';
 import { SITE_TITLE, SOURCES_LABEL, pageTitle } from './text';
 
@@ -17,7 +18,10 @@ export function SourcesPage() {
       </nav>
       <PageTitle documentTitle={pageTitle(SOURCES_LABEL)}>{SOURCES_LABEL}</PageTitle>
       {body.state === 'ready' ? (
-        <body.value.SourcesBody />
+        // 放图片的程序（定格图的沙盘）是用到才取的一小块：别的页面一打开就去要，这一页没有沙盘栏，一打开不要。
+        // 这一页自己的东西有了回话再要（onRead）：读者从这里到首页、人物页、一站的时候它已经在了——那几页的沙盘的数据这一页大半读过，
+        // 到了那里才要它的话，头一张图片要多等它一个来回。没取到不要紧，沙盘栏一摆上还会再要。
+        <body.value.SourcesBody onRead={warmStill} />
       ) : (
         <p className="quiet" role="status">
           {body.state === 'error' ? '这一页没能读出来。刷新一下网页再试。' : '加载中…'}

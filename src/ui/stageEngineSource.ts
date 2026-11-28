@@ -16,8 +16,11 @@
 //   ?tier=full | reduced | still   完整的一档、减配的一档、只放图片
 
 import { loadRouteTable } from '../domain';
-import { loadStageEngine, loadStillEngine, probeWebgl } from '../stage';
+import { loadStageEngine, loadStillEngine, probeWebgl } from '../stage/engines';
 import type { RouteTable, StageEngine, StageTable, StageTier } from '../stage/types';
+
+// 放图片的程序（定格图的沙盘）是单独的一小块，沙盘栏一摆上就先去要（src/stage/engines.ts 的 warmStill；页面一打开也要过一遍，见 src/main.tsx）。
+export { warmStill } from '../stage/engines';
 
 function query(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
@@ -50,7 +53,7 @@ export async function pickStageEngine(style?: string): Promise<StageEngine> {
 
 /**
  * 这座沙盘每一小节的图片由谁来放。没有图片（或者按要求当作没有）时是 null，这一点不用等就知道；
- * 有的话返回一个函数，叫它才去取放图片的程序（真的那个是页面自带的，马上就有；替身要现取）。
+ * 有的话返回一个函数，叫它才去取放图片的程序（真的那个是单独的一小块，平常页面一打开就要来了，到了以后马上就有；替身要现取）。
  */
 export function pickStillEngine(table: StageTable): (() => Promise<StageEngine>) | null {
   const choice = query('sectionstills');

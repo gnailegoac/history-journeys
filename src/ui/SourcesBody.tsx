@@ -18,6 +18,8 @@
 // PageTitle.tsx 和别的组件）：打包的工具（rolldown 1.2）碰到这种引法，会把 React 的核心从页面那一块里单拆成一个文件，
 // 页面一打开要下载的程序凭空多出约 600 字节，还多一次请求（量过；tests/build/dist-size.test.ts 守着“页面的程序只有一个文件”）。
 // 所以这里要用的钩子直接从 react 引；读内容的函数（src/domain）、shipped.ts、sourcesText.ts、sourcesLines.ts 不用 react，可以引。
+// 页面那一块里自己用动态 import 取别的块的文件（src/stage/engines.ts）也不要引：量过，引了它，打包的工具把取别的块用的那个小函数
+// 从页面的程序里单拆成一个文件。要叫那边的函数，由架子交进来（下面的 onRead）。
 
 import { useEffect, useState } from 'react';
 import { SHIPPED_FONTS } from '../fonts/shipped';
@@ -31,15 +33,19 @@ export { uniqueLines } from './sourcesLines';
 /** 通到别的网站的链接：在新的一页打开，不把这一页的地址带过去。 */
 const OUTSIDE = { target: '_blank', rel: 'noopener noreferrer' } as const;
 
-export function SourcesBody() {
+/** onRead：这一页自己的那两栏有了回话的时候叫一声（架子交进来的；不交就不叫）。 */
+export function SourcesBody({ onRead }: { onRead?: () => void }) {
   // 那两栏：还没读到是 undefined，没读出来是 null。
   const [found, setFound] = useState<FromContent | null>();
   useEffect(() => {
     let live = true;
-    loadFromContent().then(
-      (value) => live && setFound(value),
-      () => live && setFound(null),
-    );
+    loadFromContent()
+      .then(
+        (value) => live && setFound(value),
+        () => live && setFound(null),
+      )
+      // 这一页自己的东西有了回话（读到了、没读出来都算）：告诉架子一声（见 SourcesPage.tsx，它这时候去要放图片的那一小块程序）
+      .then(onRead);
     return () => {
       live = false;
     };

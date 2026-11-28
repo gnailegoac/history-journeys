@@ -1,7 +1,7 @@
 // 另一种题签（平着的纸条）在那一座编出来的全程沙盘上（./support/madeUpRoute.ts，样式是 ./support/madeUpStyle.ts 的 'made-up-lines'）。
 // content/ 里没有一座沙盘用这一种：每一条新路都先在这里跑一遍。在 Node 里跑，不要浏览器。
 //   题签是哪一种，从样式那一行来：编出来的那一行写了 slip；登记表里的每一行是它自己写的那一种（没有写的是 strip），表里没有的名字是 strip；没有谁认样式的名字；
-//   取那一小块程序的地方（src/stage/index.ts 的 labelsFor）：竖着的纸条的沙盘不取，平着的纸条的沙盘取；头一回没取到自己再取一次，两回都没取到才拒绝，再叫一次从头再取；
+//   取那一小块程序的地方（labelsFor；它在 src/stage/engines.ts，src/stage/index.ts 把它原样转出去）：竖着的纸条的沙盘不取，平着的纸条的沙盘取；头一回没取到自己再取一次，两回都没取到才拒绝，再叫一次从头再取；
 //     ——这是在 Node 里查取的那一处，不是在浏览器里看请求：编出来的样式不在登记表里，页面上摆不出一座写着它的沙盘；
 //   摆法（placeSlips）：先右后左，离那一点 14 像素；没有点的名字正中摆在写的地方，摆不下绕着找，再摆不下不摆、缘故是 area，
 //     它不为自己挪别的纸条，手还按着的时候也不替它挑；给了地面的四个角就摆在里面（四个角都算），出了边的先横着推回来；远处的题签不查；
@@ -939,7 +939,11 @@ describe('题签层照平着的纸条造、照它摆（编出来的那一座沙�
     }
   });
 
-  it('定格图的沙盘、竖着的纸条：取它的那一处不等什么——交回的 Promise 是已经兑现的，和直接拿 stillEngine 一样快（一个微任务就到手）', async () => {
+  // 2026-11-28 以前这一条的名字是“定格图的沙盘、竖着的纸条：取它的那一处不等什么——交回的 Promise 是已经兑现的，和直接拿 stillEngine 一样快（一个微任务就到手）”：
+  // 那时候定格图的沙盘在页面的程序里，从来不用等。现在它是单独的一小块（src/stage/engines.ts 用动态 import 取），头一回要等它到——
+  // 到了以后照旧不等，查的还是那一个先后；这一条先把它取来，单独跑也是这个结果。头一回等、没取到再取，在 tests/unit/still-chunk.test.ts。
+  it('定格图的沙盘、竖着的纸条：它那一小块到了以后，取它的那一处不等什么——交回的 Promise 是已经兑现的，和直接拿 stillEngine 一样快（一个微任务就到手）', async () => {
+    expect(await loadStillEngine(STYLES[0].id)).toBe(stillEngine);
     const order: string[] = [];
     const first = loadStillEngine(STYLES[0].id).then(() => order.push('取到了定格图的沙盘'));
     const second = Promise.resolve(stillEngine).then(() => order.push('直接拿的'));

@@ -1,4 +1,4 @@
-// 题签是哪一种，是照沙盘的样式查的（src/stage/index.ts 的 labelsFor）。这里查的是样式这一路有没有接上：
+// 题签是哪一种，是照沙盘的样式查的（src/stage/engines.ts 的 labelsFor）。这里查的是样式这一路有没有接上：
 //   沙盘栏（StagePane）把这座沙盘的场景文件里写的样式交给“沙盘程序从哪来”（stageEngineSource.ts 的 pickStageEngine）；
 //   pickStageEngine 把它原样交给取立体的沙盘程序的那一处（loadStageEngine）；
 //   每一小节的图片由谁来放（pickStillEngine）：交回的那个函数，叫它的时候把这座沙盘的样式交给取定格图的沙盘的那一处（loadStillEngine）。
@@ -19,8 +19,9 @@ const win = (globalThis as any).window;
 const handed = vi.hoisted(() => ({ pick: [] as unknown[][], stage: [] as unknown[][], still: [] as unknown[][] }));
 
 // 取沙盘程序的两处：只记交来的东西，交回一个替身（真的那两处在 tests/stage/made-up-labels.test.ts 里查）
-vi.mock('../../../src/stage', async (original) => {
-  const actual = await original<typeof import('../../../src/stage')>();
+// 2026-11-28 以前换的是 src/stage（index.ts）：那几处搬到了 src/stage/engines.ts，页面从那里引，换的跟着是它
+vi.mock('../../../src/stage/engines', async (original) => {
+  const actual = await original<typeof import('../../../src/stage/engines')>();
   return {
     ...actual,
     probeWebgl: () => ({ webgl2: true, caveat: false }),

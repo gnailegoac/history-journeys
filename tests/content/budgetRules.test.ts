@@ -36,6 +36,11 @@ import {
   psnrTooLow,
   BAR_GZIP_MAX,
   BAR_GZIP_WARN,
+  DEBUG_LINE_ENTRY,
+  DIVE_ENTRY,
+  STILL_ENTRY,
+  STILL_GZIP_MAX,
+  STILL_GZIP_WARN,
   LISTS_GZIP_MAX,
   LISTS_GZIP_WARN,
   SMALL_CHUNKS,
@@ -576,6 +581,26 @@ describe('自己有上限的两小块：内容的清单那一块，时间轴的�
     expect(smallChunkReport('bar', 16_001, 'a.js')).toMatchObject({ fails: [], warns: ['时间轴的那一块（压缩以后）有 16,001 字节，快到上限 17,000 了（过了 16,000 就提醒）'] });
     expect(smallChunkReport('bar', 17_000, 'a.js').fails).toEqual([]);
     expect(smallChunkReport('bar', 17_001, 'a.js')).toMatchObject({ fails: ['时间轴的那一块（压缩以后）有 17,001 字节，超过了上限 17,000'], warns: [] });
+  });
+});
+
+// 2026-11-28 添的第三小块：定格图的沙盘从页面的程序里搬出来，成了自己的一块（上面那一组的名字照旧，说的还是原来的两块）
+describe('自己有上限的第三小块：定格图的沙盘那一块', () => {
+  it('上限是这两个数：6,000 字节（过了 5,500 提醒）——照页面的程序那一条的规矩，量到的 4,073 加 1,500、往上取到整五百', () => {
+    expect([STILL_GZIP_MAX, STILL_GZIP_WARN]).toEqual([6_000, 5_500]);
+    expect(Math.ceil((4_073 + 1_500) / 500) * 500).toBe(STILL_GZIP_MAX);
+    expect(SMALL_CHUNKS.still).toEqual({ what: '定格图的沙盘那一块（压缩以后）', max: STILL_GZIP_MAX, warnAbove: STILL_GZIP_WARN });
+    // 它在清单里叫这个名字（页面用动态 import 取的是这个文件夹）；另外两小块没有单独的上限，只有名字
+    expect([STILL_ENTRY, DIVE_ENTRY, DEBUG_LINE_ENTRY]).toEqual(['src/stage/still/index.ts', 'src/ui/dive.ts', 'src/ui/debugLine.ts']);
+  });
+
+  it('定格图的沙盘那一块：定这个数的时候那么大（4,073 字节）合格、不提醒；过了 5,500 提醒；正好 6,000 合格，多一个字节不合格', () => {
+    const now = smallChunkReport('still', 4_073, 'assets/still-x.js');
+    expect(now).toEqual({ lines: ['定格图的沙盘那一块（压缩以后）：4,073 字节，上限 6,000（用了 68%）　assets/still-x.js'], fails: [], warns: [] });
+    expect(smallChunkReport('still', 5_500, 'a.js').warns).toEqual([]);
+    expect(smallChunkReport('still', 5_501, 'a.js')).toMatchObject({ fails: [], warns: ['定格图的沙盘那一块（压缩以后）有 5,501 字节，快到上限 6,000 了（过了 5,500 就提醒）'] });
+    expect(smallChunkReport('still', 6_000, 'a.js').fails).toEqual([]);
+    expect(smallChunkReport('still', 6_001, 'a.js')).toMatchObject({ fails: ['定格图的沙盘那一块（压缩以后）有 6,001 字节，超过了上限 6,000'], warns: [] });
   });
 });
 

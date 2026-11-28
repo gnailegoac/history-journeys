@@ -1,10 +1,13 @@
-// 定格图的沙盘不许把 three 带进来：它是页面里静态引入的，画不了三维的设备也要用它，
-// 一旦它（或者它用的题签层）引了 three、src/stage/three/ 或 src/stage/ground/，沙盘程序那一大块就跟着页面一起下载了。
+// 定格图的沙盘不许把 three 带进来：画不了三维的设备也要用它，
+// 一旦它（或者它用的题签层）引了 three、src/stage/three/ 或 src/stage/ground/，沙盘程序那一大块就跟着它一起下载了。
+// 2026-11-28 以前它是页面里静态引入的；现在是单独的一小块，页面那一边用动态 import 取（src/stage/engines.ts），规矩照旧。
 //
-// 查两样，都是读源文件的字：
+// 查三样，都是读源文件的字：
 //   1 src/stage/still/ 和 src/stage/overlay/ 里的文件，一句这样的引入也没有（只引类型也不行）；
 //   2 从 src/stage/still/index.ts 顺着引入一层一层找下去（只引类型的不算，构建时会去掉），
-//     碰不到 three，也碰不到那两个文件夹里的文件。
+//     碰不到 three，也碰不到那两个文件夹里的文件；
+//   3 页面的文件没有一句静态引入定格图的沙盘的（引 src/stage/index.ts 也算：它静态带着定格图的沙盘）——引了，那一小块就回到页面一打开就下载的程序里。
+//     构建以后另有一条守着（tests/build/dist-size.test.ts）；这里不用构建就查得出来。
 // 浏览器里另有一项（tests/e2e/still-table.spec.ts）：只放定格图时，没有下载沙盘程序那一块，页面上没有画布。
 
 import { describe, expect, it } from 'vitest';
@@ -62,7 +65,34 @@ describe('定格图的沙盘不碰 three', () => {
     expect(forbidden('three/addons/controls/OrbitControls.js')).toBe(true);
     expect(forbidden('../overlay')).toBe(false);
     expect(forbidden('../../domain/sceneText')).toBe(false);
-    expect(importsOf(sources['/src/stage/index.ts']).map((i) => i.from)).toContain('./three/engine');
+    // 2026-11-28 以前这一句读的是 src/stage/index.ts：取沙盘程序的那一句动态 import 搬到了 engines.ts；index.ts 只转出去两样
+    expect(importsOf(sources['/src/stage/engines.ts']).map((i) => i.from)).toContain('./three/engine');
+    expect(importsOf(sources['/src/stage/index.ts']).map((i) => i.from)).toEqual(['./engines', './still']);
+  });
+
+  it('页面的文件不静态引入定格图的沙盘：除了 src/stage/index.ts（给拍照的那一页和测试用）、拍照的那一页和定格图的沙盘自己的文件夹，没有一个文件写在文件头上引 src/stage/still/ 里的文件或者 src/stage/index.ts；取它的只有 src/stage/engines.ts 的那一句动态 import，写的是文件夹（./still）', () => {
+    /** 写在文件头上的引入（import … from、export … from、只为副作用的 import）；只引类型的不算，动态的 import() 不算。 */
+    const staticImports = (text: string): string[] => [
+      ...[...text.matchAll(/(?:^|\n)[ \t]*(?:import|export)\s+(type\s+)?[^'"`;]*?\bfrom\s*['"]([^'"]+)['"]/g)].filter((m) => m[1] === undefined).map((m) => m[2]),
+      ...[...text.matchAll(/(?:^|\n)[ \t]*import\s*['"]([^'"]+)['"]/g)].map((m) => m[1]),
+    ];
+    const dynamicImports = (text: string): string[] => [...text.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)].map((m) => m[1]);
+    const carries = (file: string | null): boolean => file !== null && (file.startsWith('/src/stage/still/') || file === '/src/stage/index.ts');
+    const allowed = (path: string): boolean => path === '/src/stage/index.ts' || path.startsWith('/src/stage/dev/') || path.startsWith('/src/stage/still/');
+    const bad: string[] = [];
+    const asks: string[] = [];
+    for (const [path, text] of Object.entries(sources)) {
+      if (!allowed(path)) for (const from of staticImports(text)) if (carries(resolve(path, from))) bad.push(`${path} 引了 ${from}`);
+      for (const from of dynamicImports(text)) if (carries(resolve(path, from))) asks.push(`${path} 取 ${from}`);
+    }
+    expect(bad).toEqual([]);
+    // 动态 import 写的是文件夹：构建出来的文件就叫 still-….js。写成 ./still/engine 的话它叫 engine-….js，浏览器测试照文件名把它认成沙盘程序
+    expect(asks).toEqual(['/src/stage/engines.ts 取 ./still']);
+    // 这个查法认得出来：写在文件头上的算，只引类型的、动态的不算
+    expect(staticImports("import { a } from './a';\nimport type { B } from './b';\nexport * from './c';\nimport './d.css';\nconst e = await import('./e');")).toEqual(['./a', './c', './d.css']);
+    expect(carries(resolve('/src/ui/stageEngineSource.ts', '../stage'))).toBe(true);
+    expect(carries(resolve('/src/ui/stageEngineSource.ts', '../stage/still'))).toBe(true);
+    expect(carries(resolve('/src/ui/stageEngineSource.ts', '../stage/engines'))).toBe(false);
   });
 
   it('src/stage/still/ 和 src/stage/overlay/ 里没有一句引入 three、../three/、../ground/ 的（只引类型也不行）', () => {

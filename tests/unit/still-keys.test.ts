@@ -661,6 +661,10 @@ describe('磁盘上的文件各归哪一类：样式、零件、全程沙盘才�
     'src/domain/contentLists.ts',
     'src/domain/sceneContent.ts',
     'src/domain/stopMarks.ts',
+    // 取沙盘程序、取题签那一小块、取定格图的沙盘的几处（2026-11-28 从 index.ts 里搬出来的，index.ts 把它们原样转出去）：
+    // 和 index.ts 一样只管去取，自己什么也不画——拍照的那一页不叫它取定格图的沙盘（它直接拿 index.ts 带着的那一个），
+    // 比例尺取多长的那个函数它只是转交，那个函数自己的文件（src/stage/scale.ts）在记号里
+    'src/stage/engines.ts',
     'src/stage/families.ts',
     'src/stage/index.ts',
     'src/stage/overlay/index.ts',

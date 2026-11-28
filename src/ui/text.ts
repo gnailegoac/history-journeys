@@ -3,7 +3,6 @@
 // “来源”页上的话在 sourcesText.ts：跟着那一页的程序走，打开那一页才下载。
 
 import type { NoteKind, Place } from '../domain';
-import type { StageReadout } from '../stage/types';
 import { BAR_SANS } from '../timebar/barText';
 import { BASIS_LABEL, REGISTER_TEXT } from './foldText';
 import { SOURCES_TEXT } from './sourcesText';
@@ -94,23 +93,6 @@ export const STAGE_TEXT = {
  * 不写、写 way-there 的，那一节画的是到这一站去的来路；写 stop-years 的（years 是 true），画的是这一站那几年走的路——不一定走到这一站，所以不说“来路”。
  */
 export const roadTail = (years: boolean): string => `沙盘上是${years ? '' : '到'}这一站的${years ? '' : '来'}路。`;
-
-/**
- * 地址里带 ?debug=1 时沙盘栏里印的一行读数（平板上没有开发者工具，靠它看画质和快慢），如
- * “画质：完整；像素比 2；试画 23 毫秒；移动时每帧 17 毫秒；摆好用了 3.1 秒”。
- * perf 是沙盘程序给的读数（沙盘的替身不给，那就只印最后一段）；readySeconds 是从开始摆到摆好用了几秒。
- */
-export function stageDebugLine(perf: StageReadout['perf'], readySeconds: number | null): string {
-  const parts: string[] = [];
-  if (perf) {
-    parts.push(`画质：${perf.tier === 'full' ? '完整' : '减配'}`);
-    parts.push(`像素比 ${perf.pixelRatio}`);
-    parts.push(perf.trialMs === null ? '还没试画' : `试画 ${Math.round(perf.trialMs)} 毫秒`);
-    parts.push(perf.glideMs === null ? '镜头还没移动过' : `移动时每帧 ${Math.round(perf.glideMs)} 毫秒`);
-  }
-  if (readySeconds !== null) parts.push(`摆好用了 ${readySeconds.toFixed(1)} 秒`);
-  return parts.join('；');
-}
 
 /**
  * 界面上用黑体排的固定的字，一处列全。做字体的工具照这张表把这些字放进黑体的文件

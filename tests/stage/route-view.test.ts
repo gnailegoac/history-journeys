@@ -85,7 +85,7 @@ const baked: NonNullable<RouteTable['ground']> = { colourUrl: 'route.colour.jpg'
 const opened: StopStageView[] = [];
 
 beforeAll(() => {
-  // 样式的登记表是页面那一边取到沙盘程序以后交进来的（src/stage/index.ts）；这里照样交
+  // 样式的登记表是页面那一边取到沙盘程序以后交进来的（src/stage/engines.ts）；这里照样交
   provideStyles(STYLES);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   vi.stubGlobal('document', fakeDocument());
@@ -121,7 +121,7 @@ function stage(width: number, height: number) {
 async function openView(s: ReturnType<typeof stage>, ground: RouteTable['ground'] | undefined, options: Partial<StageOptions> = {}): Promise<StopStageView> {
   const { createStopView } = await import('../../src/stage/three/view');
   const table: RouteTable = { kind: 'route', key: KEY, scene: R.scene, terrainUrl: 'route.terrain.bin', ...(ground ? { ground } : {}) };
-  // 全程沙盘那一块程序怎么取，是页面那一边交给沙盘程序的（src/stage/index.ts）：这里照样交一个
+  // 全程沙盘那一块程序怎么取，是页面那一边交给沙盘程序的（src/stage/engines.ts）：这里照样交一个
   const loadRoute = withLoader ? () => import('../../src/stage/three/routeLevel') : undefined;
   const view = createStopView(s.pane, table, { namesMode: 'ancient', reducedMotion: true, tier: 'full', insets: { top: 62, right: 0, bottom: 130, left: 0 }, ...options }, s.host, s.env, loadRoute);
   opened.push(view);

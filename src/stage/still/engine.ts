@@ -18,12 +18,21 @@ import type { StripLayer, StripSpec } from '../overlay/types';
 import { chooseScale } from '../scale';
 import type { StageEngine, StageInsets, StageOptions, StageReadout, StageTable, StageViewInfo, StopStageView } from '../types';
 import { anchorsOnPane, edgeFades, fitStill, pickShape, type StillFit, type StillPane } from './fit';
-import '../../styles/still.css';
+// 样子（src/styles/still.css）由页面那一边引（src/stage/engines.ts）：在这里引的话，这一段程序单独成了一块，就会自己带一份样式表。
 
 /** 换小节时新的一张淡入多久（毫秒）。和 still.css 里 .is-arriving 的时长是同一个数。 */
 export const FADE_MS = 250;
 /** 一张图取不到，隔这么久（毫秒）再试一次；还取不到就算取不到。 */
 export const RETRY_AFTER_MS = 400;
+
+/**
+ * 比例尺取多长：就是 ../scale 的那一个。页面那一边取到这一小块的时候把同一个函数再交一遍（provideScale）——交不交算出来的都一样，
+ * 为的是页面的程序里有一处用着它：那样 ../scale.ts 才留在页面的程序里，不被这一小块和沙盘程序共用、另拆成一个文件（缘故见 ../engines.ts）。
+ */
+let scaleFor = chooseScale;
+export function provideScale(choose: typeof chooseScale): void {
+  scaleFor = choose;
+}
 
 const NO_INSETS: StageInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const SIDES = ['left', 'right', 'top', 'bottom'] as const;
@@ -112,65 +121,85 @@ function rgbOf(colour: string): [number, number, number] | null {
 }
 
 class StillStopView implements StopStageView {
-  readonly ready: Promise<void>;
+  declare readonly ready: Promise<void>;
   /** 题签晚到的那一座才有（见 ../types.ts 的 StageView.named）。 */
-  readonly named?: Promise<void>;
+  declare readonly named?: Promise<void>;
 
-  private readonly container: HTMLElement;
-  private readonly scene: TableScene;
-  private readonly manifest: StillManifest;
-  private readonly urls: Record<string, string>;
-  private readonly parts: StillParts;
-  private readonly headings: string[];
-  private readonly reducedMotion: boolean;
-  private namesMode: NamesMode;
-  private insets: StageInsets;
+  private declare readonly container: HTMLElement;
+  private declare readonly scene: TableScene;
+  private declare readonly manifest: StillManifest;
+  private declare readonly urls: Record<string, string>;
+  private declare readonly parts: StillParts;
+  private declare readonly headings: string[];
+  private declare readonly reducedMotion: boolean;
+  private declare namesMode: NamesMode;
+  private declare insets: StageInsets;
   /** 全程沙盘上每一站的印（页面交进来的）；站点沙盘用不着。 */
-  private readonly marks: StageOptions['marks'];
+  private declare readonly marks: StageOptions['marks'];
 
-  private readonly wrapper: HTMLDivElement;
+  private declare readonly wrapper: HTMLDivElement;
   /** 两张叠着的图片：一张摆着现在的，另一张用来取下一张。 */
-  private readonly imgs: [HTMLImageElement, HTMLImageElement];
-  private readonly fades: Record<(typeof SIDES)[number], HTMLDivElement>;
+  private declare readonly imgs: [HTMLImageElement, HTMLImageElement];
+  private declare readonly fades: Record<(typeof SIDES)[number], HTMLDivElement>;
   /**
    * 题签那一层。题签晚到的沙盘上（StageOptions.labels 写了的：平着的纸条，那一小块程序还在路上），到了才挂；
    * 在那以前、没取到的时候没有这一层：图片照摆，上面不摆题签。
    */
-  private strips: StripLayer | undefined;
+  private declare strips: StripLayer | undefined;
   /** 先取好的后一节的图片：留着它，浏览器才不会把取到一半的丢掉。 */
-  private readonly spares = new Map<string, HTMLImageElement>();
+  private declare readonly spares: Map<string, HTMLImageElement>;
 
   /** imgs 里哪一张在上面（摆着现在的图）。 */
-  private top: 0 | 1 = 0;
+  private declare top: 0 | 1;
   /** 现在摆着的图：哪一小节的、清单里的哪一项。还没有图时是 null。 */
-  private shown: { heading: string; shot: StillShot } | null = null;
-  private fit: StillFit | null = null;
+  private declare shown: { heading: string; shot: StillShot } | null;
+  private declare fit: StillFit | null;
   /** 页面说的排法（--stage-shape）；没说是 null。 */
-  private hint: StillShape | null;
+  private declare hint: StillShape | null;
   /** 最近一次要去的小节，和那一次挑的是宽的还是窄的。 */
-  private wanted: string;
-  private wantedShape: StillShape | null = null;
+  private declare wanted: string;
+  private declare wantedShape: StillShape | null;
   /** 第几次指令。取图、淡入等完回来，数变了就是被新的顶掉了（或者已经关掉）。 */
-  private runs = 0;
+  private declare runs: number;
   /** 正在路上的那一次 showSection：被顶掉、取不到、关掉时，用它让那一次照常完成。 */
-  private settlePending: (() => void) | null = null;
-  private fading = false;
+  private declare settlePending: (() => void) | null;
+  private declare fading: boolean;
   /** 题签摆出来了没有（淡入的时候藏着）。 */
-  private stripsUp = false;
-  private readySettled = false;
+  private declare stripsUp: boolean;
+  private declare readySettled: boolean;
   /** 不再做事了：第一张图就没取到（ready 拒绝了），或者后来有一张取不到（已经通知 onLost）。 */
-  private stopped = false;
-  private destroyed = false;
-  private settleReady: () => void = () => {};
-  private failReady: (error: Error) => void = () => {};
+  private declare stopped: boolean;
+  private declare destroyed: boolean;
+  private declare settleReady: () => void;
+  private declare failReady: (error: Error) => void;
   /** 上一次 resize() 时容器多大。一样就不用重摆。 */
-  private seenSize = { width: -1, height: -1 };
-  private lastInfo: StageViewInfo | null = null;
+  private declare seenSize: { width: number; height: number };
+  private declare lastInfo: StageViewInfo | null;
 
-  private readonly viewListeners = new Set<(info: StageViewInfo) => void>();
-  private readonly lostListeners = new Set<() => void>();
+  private declare readonly viewListeners: Set<(info: StageViewInfo) => void>;
+  private declare readonly lostListeners: Set<() => void>;
 
   constructor(container: HTMLElement, table: StageTable, stills: NonNullable<StageTable['stills']>, options: StageOptions, parts: StillParts) {
+    // 字段的初值都在这里给（上面只声明类型）：写在声明上的话，构建时每一个都要叫打包工具的一个小函数，
+    // 这一段程序单独成块以后，那个小函数会被它和沙盘程序共用、另拆成一个文件（tests/build/dist-size.test.ts 守着）。
+    this.spares = new Map<string, HTMLImageElement>();
+    this.top = 0;
+    this.shown = null;
+    this.fit = null;
+    this.wantedShape = null;
+    this.runs = 0;
+    this.settlePending = null;
+    this.fading = false;
+    this.stripsUp = false;
+    this.readySettled = false;
+    this.stopped = false;
+    this.destroyed = false;
+    this.settleReady = () => {};
+    this.failReady = () => {};
+    this.seenSize = { width: -1, height: -1 };
+    this.lastInfo = null;
+    this.viewListeners = new Set<(info: StageViewInfo) => void>();
+    this.lostListeners = new Set<() => void>();
     this.container = container;
     this.scene = table.scene;
     this.manifest = stills.manifest;
@@ -522,7 +551,7 @@ class StillStopView implements StopStageView {
 
     this.placeStrips();
 
-    const info: StageViewInfo = { northDeg: shot.northDeg, scale: chooseScale(shot.pxPerMetre * fit.scale) };
+    const info: StageViewInfo = { northDeg: shot.northDeg, scale: scaleFor(shot.pxPerMetre * fit.scale) };
     const last = this.lastInfo;
     if (!last || Math.abs(last.northDeg - info.northDeg) > 0.05 || last.scale.px !== info.scale.px || last.scale.label !== info.scale.label) {
       this.lastInfo = info;

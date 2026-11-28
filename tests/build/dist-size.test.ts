@@ -25,6 +25,9 @@
 //（分块分得不对，打包的工具会把两边共用的东西另拆一块，哪座沙盘都要多下载一个文件）。
 // 还有一件：点开才下载的三段界面程序（凭据里面的东西、讲解员面板里面的东西、“来源”页里面的东西）和摆上全程沙盘才下载的时间轴（src/timebar/）各是单独的一块，
 // 页面一打开就下载的程序只有入口那一个文件——React 的核心没有被打包的工具单拆出去（拆出去的话页面的程序凭空多出约 600 字节）。
+// 2026-11-28 起另有三小块是从页面的程序里搬出去的：定格图的沙盘（有沙盘栏的页面一打开就去要，有自己的上限）、潜的规矩和先后
+//（摆全程沙盘的栏和沙盘程序一起取）、?debug=1 的那一行读数怎么写（带着 ?debug=1 才取）。各是单独的一块，页面的程序、沙盘程序、全程沙盘那一块都不带着它，
+// 它另外要下载的只有它自己那一个文件；页面的程序和沙盘程序各还是一个文件。
 // “压缩以后”用的是 gzip 平常的力度，和构建时印在屏幕上的那一列是同一个算法。
 //
 // 哪一块是哪一块，照构建清单（dist/.vite/manifest.json，vite.config.ts 里开的）找：
@@ -36,7 +39,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { BAR_ENTRY, ENGINE_ENTRY, ENGINE_GZIP_MAX, LISTS_ENTRY, PAGE_ENTRY, ROUTE_ENTRY, SLIPS_ENTRY, SMALL_CHUNKS, familyEntry, fontScopeReport, programReport, programSizes, smallChunkReport, staticClosure, styleEntry, styleRouteEntry, withCommas } from '../content/budgetRules';
+import { BAR_ENTRY, DEBUG_LINE_ENTRY, DIVE_ENTRY, ENGINE_ENTRY, ENGINE_GZIP_MAX, LISTS_ENTRY, PAGE_ENTRY, ROUTE_ENTRY, SLIPS_ENTRY, SMALL_CHUNKS, STILL_ENTRY, familyEntry, fontScopeReport, programReport, programSizes, smallChunkReport, staticClosure, styleEntry, styleRouteEntry, withCommas } from '../content/budgetRules';
 import type { BuildManifest, SizeReport } from '../content/budgetRules';
 import { CONTAINER_MAX, CQW_MAX, builtFonts, builtStyleProblems, fontFaces, fontPreloads, inDist, styleSheetLinks } from '../support/builtFonts';
 import { oldIpadSheet } from '../support/oldIpadSheet';
@@ -561,6 +564,90 @@ describe('点开才下载的几块', () => {
       pageKeys.map((key) => manifest[key].file),
       '页面一打开就下载的程序不止一个文件：多半是哪一块点开才下载的程序引入了页面那一块里用到 react 的模块（钩子要直接从 react 引，别的经过参数传进去）',
     ).toEqual([manifest[PAGE_ENTRY].file]);
+  });
+});
+
+// 2026-11-28 从页面的程序里搬出去的东西：定格图的沙盘（这一组），潜的规矩和先后、?debug=1 的那一行读数怎么写（下一组）。
+// 哪一样又被页面的哪个文件静态引了回去，页面一打开就下载的程序就长回去——上限的数看不出是谁，这几条说得出。
+describe('定格图的沙盘那一块', () => {
+  it(`单独一块，页面用到时才下载；页面的程序、沙盘程序、全程沙盘那一块都不带着它；它另外要下载的只有它自己那一个文件，自己不带样式表；页面的程序和沙盘程序各还是一个文件；它的文件名不像沙盘程序的；它在页面上添的几个类名只在它那一块里；压缩以后不超过 ${withCommas(SMALL_CHUNKS.still.max)} 字节（过了 ${withCommas(SMALL_CHUNKS.still.warnAbove)} 提醒），多大印出来`, () => {
+    expect(existsSync(MANIFEST), '没有 dist/.vite/manifest.json：先运行 npm run build').toBe(true);
+    const manifest = readManifest(new TextDecoder().decode(readFileSync(MANIFEST)));
+    const read = (file: string): string => new TextDecoder().decode(readFileSync(new URL(file, DIST)));
+    const still = manifest[STILL_ENTRY];
+    expect(still, `清单里没有 ${STILL_ENTRY} 这一项：它回到了页面的程序里（页面的哪个文件静态引了它，或者引了 src/stage/index.ts），或者挪了地方（挪了就改 tests/content/budgetRules.ts 的 STILL_ENTRY）`).toBeDefined();
+    expect(still.isDynamicEntry, '定格图的沙盘那一块在清单里没有标成“用到时才下载”').toBe(true);
+    for (const entry of [PAGE_ENTRY, ENGINE_ENTRY, ROUTE_ENTRY]) expect(staticClosure(manifest, entry), `定格图的沙盘那一块成了 ${entry} 一来就带着的东西`).not.toContain(STILL_ENTRY);
+    // 它另外要下载的只有它自己那一个文件：它和别的块共用的东西（题签、比例尺、打包的工具给类的字段用的小函数）没有另拆一块——
+    // 另拆了，那一块会落进沙盘程序静态带着的东西里，沙盘程序就成了两个文件
+    const pageKeys = staticClosure(manifest, PAGE_ENTRY);
+    const have = new Set(pageKeys.map((key) => manifest[key].file));
+    const files = staticClosure(manifest, STILL_ENTRY).map((key) => manifest[key].file);
+    expect(files.filter((file, i) => !have.has(file) && files.indexOf(file) === i), '定格图的沙盘那一块另外要下载的文件').toEqual([still.file]);
+    expect(still.css ?? [], '定格图的沙盘那一块自己带了样式表：它的样式写在页面的样式表里（src/styles/still.css，由 src/stage/engines.ts 引）').toEqual([]);
+    const sizes = programSizes(manifest, gzipOnDisk);
+    expect(sizes.page?.files, '页面一打开就下载的程序不止一个文件').toEqual([manifest[PAGE_ENTRY].file]);
+    expect(sizes.engine?.files, '沙盘程序不止一个文件').toEqual([manifest[ENGINE_ENTRY].file]);
+    // 浏览器测试照文件名认沙盘程序（engine-….js）：这一块不能也叫这个名字（动态 import 写的是文件夹 ./still，不写 ./still/engine）
+    expect(still.file).toMatch(/(^|\/)still-[\w-]+\.js$/);
+    expect(still.file).not.toMatch(/(^|\/)engine(-[\w-]+)?\.js$/);
+    // 定格图的沙盘在页面上添的那几个类名只在它那一块里：页面一打开就下载的程序里没有（有了，就是它又被带回去了）
+    const page = pageKeys.map((key) => read(manifest[key].file)).join(' ');
+    const chunk = read(still.file);
+    for (const word of ['still-table', 'still-picture', 'still-fade']) {
+      expect(chunk, `定格图的沙盘那一块里没有 ${word}`).toContain(word);
+      expect(page.includes(word), `页面一打开就下载的程序里有 ${word}`).toBe(false);
+    }
+    const report = smallChunkReport('still', gzipOnDisk(still.file), still.file);
+    console.log(`  ${report.lines.join('\n  ')}\n  有沙盘栏的页面一打开就去要，和内容的清单同时要`);
+    for (const warn of report.warns) console.warn(`[check:size] 快到上限了：${warn}`);
+    expect(report.fails).toEqual([]);
+  });
+});
+
+describe('从页面的程序里搬出去的另外两小块：潜的规矩和先后，?debug=1 的那一行读数怎么写', () => {
+  /** 潜的那一小块（摆全程沙盘的栏和沙盘程序一起取），那一行读数怎么写（地址里带着 ?debug=1 才取）。 */
+  const MOVED_OUT: [string, string, string][] = [
+    [DIVE_ENTRY, '潜的规矩和先后那一块', '摆全程沙盘的栏和沙盘程序一起取'],
+    [DEBUG_LINE_ENTRY, '?debug=1 的那一行读数怎么写的那一块', '地址里带着 ?debug=1 才取'],
+  ];
+
+  it('各是单独一块，用到时才下载；页面的程序、沙盘程序、全程沙盘那一块都不带着它；它另外要下载的只有它自己那一个文件，自己不带样式表；页面的程序和沙盘程序各还是一个文件；它里面的东西不在页面一打开就下载的程序里；多大印出来（没有单独的上限）', () => {
+    expect(existsSync(MANIFEST), '没有 dist/.vite/manifest.json：先运行 npm run build').toBe(true);
+    const manifest = readManifest(new TextDecoder().decode(readFileSync(MANIFEST)));
+    const read = (file: string): string => new TextDecoder().decode(readFileSync(new URL(file, DIST)));
+    const pageKeys = staticClosure(manifest, PAGE_ENTRY);
+    const have = new Set(pageKeys.map((key) => manifest[key].file));
+    const lines: string[] = [];
+    for (const [key, what, when] of MOVED_OUT) {
+      const item = manifest[key];
+      expect(item, `清单里没有 ${key} 这一项：它回到了页面的程序里（页面的哪个文件静态引了它），或者挪了地方（挪了就改 tests/content/budgetRules.ts）`).toBeDefined();
+      expect(item.isDynamicEntry, `${key} 在清单里没有标成“用到时才下载”`).toBe(true);
+      for (const entry of [PAGE_ENTRY, ENGINE_ENTRY, ROUTE_ENTRY]) expect(staticClosure(manifest, entry), `${key} 成了 ${entry} 一来就带着的东西`).not.toContain(key);
+      // 它引的都是页面的程序里本来就有的东西，没有另拆一块（它要是引了页面里用到 react 的文件，React 的核心会被单拆出去）
+      const files = staticClosure(manifest, key).map((one) => manifest[one].file);
+      expect(files.filter((file, i) => !have.has(file) && files.indexOf(file) === i), `${key} 另外要下载的文件`).toEqual([item.file]);
+      expect(item.css ?? [], `${key} 自己带了样式表`).toEqual([]);
+      lines.push(`${what}（压缩以后）：${withCommas(gzipOnDisk(item.file))} 字节（没有单独的上限），${when}　${item.file}`);
+    }
+    const sizes = programSizes(manifest, gzipOnDisk);
+    expect(sizes.page?.files, '页面一打开就下载的程序不止一个文件').toEqual([manifest[PAGE_ENTRY].file]);
+    expect(sizes.engine?.files, '沙盘程序不止一个文件').toEqual([manifest[ENGINE_ENTRY].file]);
+    // 各自的东西只在各自的那一块里：页面一打开就下载的程序里没有（有了，就是它又被带回去了）
+    const page = pageKeys.map((key) => read(manifest[key].file)).join(' ');
+    // 潜的那一块：它听的那两样通知的名字（页面的程序自己不听 pagehide）
+    const dive = read(manifest[DIVE_ENTRY].file);
+    for (const word of ['pagehide']) {
+      expect(dive, `潜的那一块里没有 ${word}`).toContain(word);
+      expect(page.includes(word), `页面一打开就下载的程序里有 ${word}`).toBe(false);
+    }
+    // 那一行读数的几句话
+    const debug = read(manifest[DEBUG_LINE_ENTRY].file);
+    for (const word of ['像素比', '还没试画', '镜头还没移动过']) {
+      expect(debug, `那一行读数怎么写的那一块里没有“${word}”`).toContain(word);
+      expect(page.includes(word), `页面一打开就下载的程序里有“${word}”`).toBe(false);
+    }
+    console.log(`  ${lines.join('\n  ')}`);
   });
 });
 

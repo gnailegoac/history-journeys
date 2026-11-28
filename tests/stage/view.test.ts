@@ -140,7 +140,7 @@ const wheel = (deltaY: number): Record<string, unknown> => ({ deltaY, deltaMode:
 const opened: StopStageView[] = [];
 
 beforeAll(() => {
-  // 样式的登记表是页面那一边取到沙盘程序以后交进来的（src/stage/index.ts）；这里照样交
+  // 样式的登记表是页面那一边取到沙盘程序以后交进来的（src/stage/engines.ts）；这里照样交
   provideStyles(STYLES);
   const { terrainPath } = realSceneFile(KEY);
   const fetcher = fakeFetch(terrainPath);

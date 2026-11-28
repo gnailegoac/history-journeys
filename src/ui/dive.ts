@@ -3,10 +3,16 @@
 // 镜头先从现在的地方潜到那一站的上空（沙盘程序的 dive），最后一小段画面淡进栏的底色里（stage.css），潜完才把地址换成链接上写的那一个。
 // 别的情形一概照旧：一点就换。规矩在 diveStop；先后（到点了一定放行、点第二下、点别的链接、按返回）在 watchDives。
 // 这里不碰沙盘栏的组件，窗口也是交进来的：在 Node 里就能查（tests/unit/dive.test.ts）。
+// 这个文件是单独的一小块程序：摆全程沙盘的栏和沙盘程序一起去要它，它听上了才摆沙盘（src/ui/StagePane.tsx）；没取到就不潜，点了照平常换页。
+// 所以它不引页面里用到 react 的文件（引了，打包的工具会把 React 的核心从页面的程序里单拆成一个文件）：地址怎么读在 src/app/hash.ts，
+// “是不是刚潜过来的”那一笔记在 ./diveArrival.ts（那两样留在页面的程序里，沙盘栏一摆就问）。
 
-import { parseHash } from '../app/router';
+import { parseHash } from '../app/hash';
 import { loadStopTable } from '../domain';
+import { arrival, cameByDive } from './diveArrival';
 import { DIVE_GUARD_MS, DIVE_MS } from './diveClock';
+
+export { cameByDive };
 
 export { DIVE_GUARD_MS, DIVE_MS };
 /** 地址换过去以后过了这么久（毫秒），这一栏居然还在：把它恢复原样。 */
@@ -68,14 +74,6 @@ export interface DiveHost {
 
 /** watchDives 用到的窗口上的几样。 */
 export type DiveWindow = Pick<Window, 'addEventListener' | 'removeEventListener' | 'setTimeout' | 'clearTimeout'> & { location: { hash: string } };
-
-/** 最近一次潜完换过去的是哪一座沙盘、什么时候：那一站的头一张图片据此淡着出来。 */
-const arrival = { key: '', at: 0 };
-
-/** 读者是不是刚从全程沙盘潜到这一座沙盘（三秒以内）。 */
-export function cameByDive(key: string): boolean {
-  return arrival.key === key && Date.now() - arrival.at < 3000;
-}
 
 /**
  * 听这位人物的页面上的点击，该潜的就潜。返回两样：end() 收掉监听和定时器（沙盘栏拿走时叫；正在潜的话马上放行）；

@@ -89,7 +89,7 @@ export interface StageOptions {
   /**
    * 只有定格图的沙盘认：这座沙盘的题签是另一种（平着的纸条），那一小块程序还在路上。图片照常马上摆，先不摆题签；
    * 它兑现了（那一小块已经记在这个容器上）再挂题签层、把这一节的题签摆上去；它拒绝了就一直不摆题签——不拿竖着的纸条的规矩去顶。
-   * 页面不直接写它：取定格图的沙盘的那一处替页面交（src/stage/index.ts 的 loadStillEngine）。竖着的纸条的沙盘不写。
+   * 页面不直接写它：取定格图的沙盘的那一处替页面交（src/stage/engines.ts 的 loadStillEngine）。竖着的纸条的沙盘不写。
    */
   labels?: Promise<unknown>;
 }

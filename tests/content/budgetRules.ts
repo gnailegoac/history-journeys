@@ -87,6 +87,13 @@ export const LISTS_GZIP_WARN = 3_500;
  */
 export const BAR_GZIP_MAX = 17_000;
 export const BAR_GZIP_WARN = 16_000;
+/**
+ * 定格图的沙盘那一块（STILL_ENTRY）压缩以后最大多少字节；过了多少提醒一句。有沙盘栏的页面一打开就去要它（和内容的清单同时要）。
+ * 2026-11-28 把它从页面的程序里搬出来、定这个数的时候量到 4,073 字节；上限照页面的程序那一条的规矩定：
+ * 量到的数加 1,500、往上取到整五百，就是 6,000；提醒的线在它下面五百，同内容的清单那一块。到了提醒的线先想它里面什么可以不要，不抬上限。
+ */
+export const STILL_GZIP_MAX = 6_000;
+export const STILL_GZIP_WARN = 5_500;
 /** 整个 dist/ 最大多少字节：900 MB（发布的地方最多放 1 GB）；过了 500 MB 提醒一句。 */
 export const DIST_MAX_BYTES = 900 * 1024 * 1024;
 export const DIST_WARN_BYTES = 500 * 1024 * 1024;
@@ -95,7 +102,7 @@ export const DIST_WARN_BYTES = 500 * 1024 * 1024;
 export const PAGE_ENTRY = 'index.html';
 export const ENGINE_ENTRY = 'src/stage/three/engine.ts';
 /**
- * 全程沙盘才用的那一块程序在清单里叫什么。摆全程沙盘时才用动态 import 取它（src/stage/index.ts），所以它不在沙盘程序静态引入的东西里；
+ * 全程沙盘才用的那一块程序在清单里叫什么。摆全程沙盘时才用动态 import 取它（src/stage/engines.ts），所以它不在沙盘程序静态引入的东西里；
  * 不另算的话，全程沙盘的程序就挪到了哪一条上限都看不见的地方。
  */
 export const ROUTE_ENTRY = 'src/stage/three/routeLevel.ts';
@@ -130,10 +137,25 @@ export const LISTS_ENTRY = 'src/domain/contentLists.ts';
  */
 export const BAR_ENTRY = 'src/timebar/TimeBar.tsx';
 /**
- * 另一种题签（平着的纸条）的那一小块程序在清单里叫什么。样式的登记表里写了 labels: 'slip' 的沙盘才用动态 import 取它（src/stage/index.ts），
+ * 另一种题签（平着的纸条）的那一小块程序在清单里叫什么。样式的登记表里写了 labels: 'slip' 的沙盘才用动态 import 取它（src/stage/engines.ts），
  * 不能进页面那一块，也不在沙盘程序、全程沙盘那一块里。它多大由 check:size 印出来，没有单独的上限。
  */
 export const SLIPS_ENTRY = 'src/stage/overlay/slips.ts';
+/**
+ * 定格图的沙盘那一小块程序在清单里叫什么。2026-11-28 以前它在页面的程序里；现在页面用动态 import 取它（src/stage/engines.ts，写的是文件夹 ./still：
+ * 构建出来的文件叫 still-….js），不能回到页面那一块，也不在沙盘程序、全程沙盘那一块里。它有自己的上限（STILL_GZIP_MAX）。
+ */
+export const STILL_ENTRY = 'src/stage/still/index.ts';
+/**
+ * 从全程沙盘潜到一站自己的沙盘的那一小块程序（规矩和先后）在清单里叫什么。2026-11-28 以前它在页面的程序里；现在摆全程沙盘的栏和沙盘程序一起取它
+ *（src/ui/StagePane.tsx 的动态 import）。它多大由 check:size 印出来，没有单独的上限。
+ */
+export const DIVE_ENTRY = 'src/ui/dive.ts';
+/**
+ * 地址里带 ?debug=1 时沙盘栏里那一行读数怎么写的那一小块在清单里叫什么。2026-11-28 以前它在页面的程序里；现在带着 ?debug=1 才取
+ *（src/ui/StagePane.tsx 的动态 import）。它多大由 check:size 印出来，没有单独的上限。
+ */
+export const DEBUG_LINE_ENTRY = 'src/ui/debugLine.ts';
 
 // ---------------------------------------------------------------- 一个数查下来怎么样
 
@@ -408,7 +430,7 @@ export function programReport(sizes: ProgramSizes, distBytes: number): SizeRepor
   row('样式表（压缩以后）', sizes.style.gzip, STYLE_GZIP_MAX, STYLE_GZIP_WARN, '字节', sizes.style.files);
 
   if (sizes.engineInPage) {
-    report.fails.push(`沙盘程序（${ENGINE_ENTRY}）成了页面一打开就下载的东西：页面只能用动态 import 取它（src/stage/index.ts 的 loadStageEngine）`);
+    report.fails.push(`沙盘程序（${ENGINE_ENTRY}）成了页面一打开就下载的东西：页面只能用动态 import 取它（src/stage/engines.ts 的 loadStageEngine）`);
   } else if (!sizes.engine) {
     report.fails.push(`构建清单里没有沙盘程序这一项（${ENGINE_ENTRY}）：它要么被打进了页面那一块，要么挪了地方（挪了就改 tests/content/budgetRules.ts 的 ENGINE_ENTRY）`);
   } else {
@@ -440,7 +462,7 @@ export function programReport(sizes: ProgramSizes, distBytes: number): SizeRepor
     // 全程沙盘另外的程序：单印一行（它自己没有上限），再和沙盘程序加在一起查——上限说的是“摆一座沙盘，读者要下载多少程序”：
     // 站点沙盘是沙盘程序（加上它的样式），全程沙盘是沙盘程序加上这一块（再加上它的样式），两样都不能超过同一个数
     if (sizes.routeInEngine) {
-      report.fails.push(`全程沙盘那一块程序（${ROUTE_ENTRY}）成了沙盘程序一来就带着的东西：只能用动态 import 取它（src/stage/index.ts 的 loadStageEngine）`);
+      report.fails.push(`全程沙盘那一块程序（${ROUTE_ENTRY}）成了沙盘程序一来就带着的东西：只能用动态 import 取它（src/stage/engines.ts 的 loadStageEngine）`);
     } else if (sizes.route) {
       if (!sizes.routeIsDynamic) report.fails.push(`全程沙盘那一块程序（${ROUTE_ENTRY}）在构建清单里没有标成“用到时才下载”`);
       report.lines.push(`全程沙盘另外的程序（压缩以后）：${withCommas(sizes.route.gzip)} 字节（没有单独的上限，和沙盘程序加在一起查）　${sizes.route.files.join('、')}`);
@@ -453,14 +475,15 @@ export function programReport(sizes: ProgramSizes, distBytes: number): SizeRepor
   return report;
 }
 
-/** 自己有上限的两小块：内容的清单那一块，时间轴的那一块。 */
+/** 自己有上限的几小块：内容的清单那一块，时间轴的那一块，定格图的沙盘那一块（2026-11-28 添的）。 */
 export const SMALL_CHUNKS = {
   lists: { what: '内容的清单那一块（压缩以后）', max: LISTS_GZIP_MAX, warnAbove: LISTS_GZIP_WARN },
   bar: { what: '时间轴的那一块（压缩以后）', max: BAR_GZIP_MAX, warnAbove: BAR_GZIP_WARN },
+  still: { what: '定格图的沙盘那一块（压缩以后）', max: STILL_GZIP_MAX, warnAbove: STILL_GZIP_WARN },
 } as const;
 
 /**
- * 自己有上限的一小块对着上限查一遍（which 是上面两种里的哪一种，gzip 是它压缩以后的字节数，file 是构建出来的文件）：
+ * 自己有上限的一小块对着上限查一遍（which 是上面几种里的哪一种，gzip 是它压缩以后的字节数，file 是构建出来的文件）：
  * 一行给人看的；超了一句不合格的，没超但是过了提醒的线一句提醒。和别的数一样，正好等于上限算合格。
  */
 export function smallChunkReport(which: keyof typeof SMALL_CHUNKS, gzip: number, file: string): SizeReport {

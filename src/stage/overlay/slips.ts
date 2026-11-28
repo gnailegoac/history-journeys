@@ -1,5 +1,5 @@
 // 另一种题签：平着的纸条（docs/data-spec.md“题签摆在哪”末尾的“另一种题签”）。约定见 ./types.ts 的 LabelKit。
-// 这是单独的一小块程序：样式的登记表里写了 labels: 'slip' 的沙盘才下载（取它的那一句动态 import 在 src/stage/index.ts）；
+// 这是单独的一小块程序：样式的登记表里写了 labels: 'slip' 的沙盘才下载（取它的那一句动态 import 在 src/stage/engines.ts）；
 // 页面的程序、竖着的纸条的沙盘都不带它。它什么程序也不引（只取类型）：不碰 three，不碰地面，连 ./placeStrips.ts 也不引——
 // 引了它，打包的工具会把它从页面的程序里单拆成一个文件，每一位读者一打开页面就多一次请求（tests/build/dist-size.test.ts 守着）。
 //

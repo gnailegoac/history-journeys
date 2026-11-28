@@ -6,31 +6,11 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 import { nameFontScope } from '../fonts/scope';
+import { parseHash } from './hash';
+import type { Route } from './hash';
 
-export type Route =
-  | { page: 'home' }
-  | { page: 'sources' }
-  | { page: 'figure'; figureId: string }
-  | { page: 'stop'; figureId: string; stopId: string };
-
-export function parseHash(hash: string): Route {
-  const parts = hash
-    .replace(/^#/, '')
-    .split('/')
-    .filter((part) => part !== '')
-    .map(safeDecode);
-  if (parts.length === 0) return { page: 'home' };
-  if (parts.length === 1) return parts[0] === 'sources' ? { page: 'sources' } : { page: 'figure', figureId: parts[0] };
-  return { page: 'stop', figureId: parts[0], stopId: parts[1] };
-}
-
-function safeDecode(part: string): string {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-}
+export { parseHash };
+export type { Route };
 
 export const homeHref = '#/';
 export const sourcesHref = '#/sources';

@@ -94,7 +94,7 @@ beforeAll(() => {
   vi.stubGlobal('cancelAnimationFrame', (id: ReturnType<typeof setTimeout>) => clearTimeout(id));
   vi.stubGlobal('window', { devicePixelRatio: 1 });
   if (realSceneKeys().includes(KEY)) vi.stubGlobal('fetch', fakeFetch(realSceneFile(KEY).terrainPath));
-  // 页面上是取到沙盘程序以后把登记表交进来的（src/stage/index.ts）；这里照样交
+  // 页面上是取到沙盘程序以后把登记表交进来的（src/stage/engines.ts）；这里照样交
   provideFamilies(FAMILIES);
   provideStyles(STYLES);
 });

@@ -53,10 +53,10 @@ import { labelKind } from '../stage/styles';
 import type { BarProps, NamesMode, RouteTable, StageInsets, StageOptions, StageReadout, StageTable, StageTier, StageViewInfo, StopStageView, StopTable } from '../stage/types';
 import { NotePanel, SectionCaption } from './SectionCaption';
 import { Waiting } from './Waiting';
-import { cameByDive, preloadStop, watchDives } from './dive';
+import { cameByDive } from './diveArrival';
 import { fitScale } from './scale';
-import { canDrawStage, divesHere, pickStageEngine, pickStillEngine, pickTier, wantsReadout } from './stageEngineSource';
-import { STAGE_TEXT, roadTail, stageDebugLine } from './text';
+import { canDrawStage, divesHere, pickStageEngine, pickStillEngine, pickTier, wantsReadout, warmStill } from './stageEngineSource';
+import { STAGE_TEXT, roadTail } from './text';
 import '../styles/stage.css';
 import '../styles/timebar.css';
 
@@ -156,6 +156,10 @@ export function StagePane({ onStopPage, table, section, route, stopId, marks, wr
     if (reading) openedAt.current = Date.now();
   }, [reading]);
   const late = useLate(reading, LOADING_LINE_AFTER_MS);
+
+  // 放图片的程序（定格图的沙盘）是另一小块：这一栏一摆上就去要。页面一打开已经要过一遍（src/main.tsx）：到了、还在路上的话这里什么也不做；
+  // 前面两处（“来源”页是它自己的东西读到了以后要的，src/ui/SourcesBody.tsx）都没取到的时候，这里再要一遍——沙盘的数据还在读，它已经在路上。
+  useEffect(warmStill, []);
 
   // 题签用的楷体是这位人物自己的字，不预先声明：平常要等题签摆出来、浏览器排到它了才去取，那时图片刚显出来，
   // 没有自带楷体的平板上，题签会先是宋体、过半秒才换成楷体。所以一知道这一栏要摆沙盘（数据读出来了，图片和沙盘程序都还没到），
@@ -440,7 +444,7 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
   const [build, setBuild] = useState(0);
   // 立体的沙盘到了哪一步（栏上写的、话里说的是下面的 phase：图片上的题签没取到的时候另算）。
   const [built, setPhase] = useState<Phase>(picturesOnly ? 'slow' : 'loading');
-  // 题签是另一种（平着的纸条）的沙盘，图片先放、题签那一小块程序后到（见 src/stage/index.ts 的 loadStillEngine）。
+  // 题签是另一种（平着的纸条）的沙盘，图片先放、题签那一小块程序后到（见 src/stage/engines.ts 的 loadStillEngine）。
   // unnamed：那一小块没取到，图片上没有题签。labelTry：读者为它点“再试一次”的次数——图片那一层重挂一遍，重新去取。
   // 竖着的纸条的沙盘（苏轼的四座）上这两样从头到尾不动。
   const [unnamed, setUnnamed] = useState(false);
@@ -469,6 +473,8 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
   const [diving, setDiving] = useState<string | null>(null);
   // 正在潜的时候沙盘不行了：马上放读者过去。
   const hurryDive = useRef<() => void>(() => {});
+  // 去取潜的那一小块程序、取到了就听上（见下面那一段）；不是全程沙盘、开关关着的时候是 null。
+  const armDive = useRef<(() => Promise<void>) | null>(null);
   // 读者是从全程沙盘潜到这一座的：头一张图片从底色里浮上来。
   const cameIn = useMemo(() => cameByDive(table.key), [table]);
 
@@ -687,6 +693,49 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
     };
   }, [table, marks, stillSource, stillWanted, labelTry, readInsets, showViewInfo, keepFocus]);
 
+  // 从全程沙盘到一站自己的沙盘：先潜下去，再换页。只有全程沙盘听；哪一下算数、先后怎么排，都在 ./dive.ts——那是另一小块程序，
+  // 这里只备好“去取它、取到了就听上”的那一步（armDive），由下面“摆立体的沙盘”那一段和沙盘程序一起叫、等它有了回话才摆：
+  // 栏上写着“摆好了”的时候，点一站一定已经有人听着（tests/e2e/dive.spec.ts 等到摆好就点）。只放图片的栏不摆沙盘，也就不取它。
+  // 那一小块没取到：这一栏不潜，点了照平常换页（和 ?dive=none 一样），什么也不说；下一回摆沙盘的时候再取。开关关着（divesHere）的不取。
+  // 这一段要排在“摆立体的沙盘”前面：同一次重画里它先跑，那一段叫到的才是这一回备好的那一步。
+  useEffect(() => {
+    if (table.kind !== 'route' || !divesHere()) return;
+    const figureId = table.key.split('/')[0];
+    let ended = false;
+    let end = (): void => {};
+    let armed: Promise<void> | null = null;
+    armDive.current = () =>
+      (armed ??= import('./dive').then(
+        ({ preloadStop, watchDives }) => {
+          if (ended) return;
+          const watch = watchDives(figureId, {
+            pane: () => ({
+              ready: topRef.current === 'table' && !!tableSlot.current.view?.dive,
+              tucked: tuckedAway(),
+              calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+              on: true,
+            }),
+            own: (stop) => marks?.[stop]?.own === true,
+            dive: (stop, ms) => tableSlot.current.view?.dive?.(stop, ms) ?? null,
+            mark: setDiving,
+            preload: (stop) => preloadStop(figureId, stop, pane.current ? getComputedStyle(pane.current).getPropertyValue('--stage-shape').trim() : ''),
+            back: () => follow('table', true),
+          });
+          hurryDive.current = watch.hurry;
+          end = watch.end;
+        },
+        () => {
+          armed = null;
+        },
+      ));
+    return () => {
+      ended = true;
+      armDive.current = null;
+      hurryDive.current = () => {};
+      end();
+    };
+  }, [table, marks, tuckedAway, follow]);
+
   // 摆立体的沙盘。沙盘程序用到时才加载。build 加一、读者的选择变了，就把手上的这一座关掉，从头再来一遍。
   useEffect(() => {
     // 上一座留下的样子先清掉。
@@ -797,7 +846,8 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
         cannotDraw('no-webgl2');
         return;
       }
-      const engine = await pickStageEngine(table.scene.style);
+      // 沙盘程序和潜的那一小块（全程沙盘才有，见上面的 armDive）一起要，两样都有了回话才往下摆。
+      const [engine] = await Promise.all([pickStageEngine(table.scene.style), armDive.current?.()]);
       if (cancelled || !host.current) return;
       // 读者自己要的是减配的一档；地址里指定了哪一档就是哪一档；都没有，由沙盘程序自己挑。
       const wanted: StageTier | undefined = asked ? 'reduced' : urlTier === 'full' || urlTier === 'reduced' ? urlTier : undefined;
@@ -905,27 +955,6 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
     catchUp(true);
   }, [goal, catchUp]);
 
-  // 从全程沙盘到一站自己的沙盘：先潜下去，再换页。只有全程沙盘听；哪一下算数、先后怎么排，都在 ./dive.ts。
-  useEffect(() => {
-    if (table.kind !== 'route') return;
-    const figureId = table.key.split('/')[0];
-    const watch = watchDives(figureId, {
-      pane: () => ({
-        ready: topRef.current === 'table' && !!tableSlot.current.view?.dive,
-        tucked: tuckedAway(),
-        calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-        on: divesHere(),
-      }),
-      own: (stop) => marks?.[stop]?.own === true,
-      dive: (stop, ms) => tableSlot.current.view?.dive?.(stop, ms) ?? null,
-      mark: setDiving,
-      preload: (stop) => preloadStop(figureId, stop, pane.current ? getComputedStyle(pane.current).getPropertyValue('--stage-shape').trim() : ''),
-      back: () => follow('table', true),
-    });
-    hurryDive.current = watch.hurry;
-    return watch.end;
-  }, [table, marks, tuckedAway, follow]);
-
   // 有一张图片取不到，这一栏就先当没有图片（见 giveUpStills）。那多半是网断了一下，不该从此一张图片也不放：
   // 读者读到另一小节的时候，或者浏览器说网又通了，再放一次；还是取不到，照旧收起来，等下一回。浏览器明说断着网的时候不试。
   useEffect(() => {
@@ -994,14 +1023,26 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
   // ?debug=1：在栏里印一行画质和快慢的读数。直接改元素，不让整栏重画（重画不该惊动沙盘）。
   useEffect(() => {
     if (!debug || !tableUp) return;
-    const write = () => {
-      const view = tableSlot.current.view;
-      if (!view || !debugLine.current) return;
-      debugLine.current.textContent = stageDebugLine(perfOf(view), readySeconds.current);
+    let ended = false;
+    let timer = 0;
+    // 这一行怎么写是另一小块程序（./debugLine.ts）：地址里带着 ?debug=1 才取。没取到就不印，这一行空着。
+    void import('./debugLine').then(
+      ({ stageDebugLine }) => {
+        if (ended) return;
+        const write = () => {
+          const view = tableSlot.current.view;
+          if (!view || !debugLine.current) return;
+          debugLine.current.textContent = stageDebugLine(perfOf(view), readySeconds.current);
+        };
+        write();
+        timer = window.setInterval(write, DEBUG_EVERY_MS);
+      },
+      () => {},
+    );
+    return () => {
+      ended = true;
+      window.clearInterval(timer);
     };
-    write();
-    const timer = window.setInterval(write, DEBUG_EVERY_MS);
-    return () => window.clearInterval(timer);
   }, [debug, tableUp]);
 
   const chooseNames = (mode: NamesMode) => {
@@ -1189,7 +1230,7 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
 
 // ---------------------------------------------------------------- 时间轴的那一条
 
-/** 时间轴里面的东西是另一段程序（src/timebar/），栏里摆上全程沙盘才去取。这一句动态 import 要写在页面自己的文件里（缘故见 src/stage/index.ts）。 */
+/** 时间轴里面的东西是另一段程序（src/timebar/），栏里摆上全程沙盘才去取。这一句动态 import 要写在页面自己的文件里（缘故见 src/stage/engines.ts）。 */
 const loadBar = () => import('../timebar/TimeBar');
 
 /**

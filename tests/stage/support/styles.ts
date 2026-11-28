@@ -1,7 +1,7 @@
 // 时代样式，在 Node 里跑的测试和做图的工具怎么拿到：页面上是摆写着它的沙盘时才下载（src/stage/three/view.ts），
 // 这里一开头就照登记表（src/stage/styles.ts）把每一种都取来，styleFor 不用等就给。
 // 取的就是登记表里那一行的那一份：和页面上沙盘拿到的是同一个东西，不另抄一张表。
-// 要摆沙盘的测试（造 ThreeStopView 的）另要把登记表交给沙盘程序：provideStyles(STYLES)，和页面那一边做的一样（src/stage/index.ts）。
+// 要摆沙盘的测试（造 ThreeStopView 的）另要把登记表交给沙盘程序：provideStyles(STYLES)，和页面那一边做的一样（src/stage/engines.ts）。
 //
 // 登记表里的一行可以没有 load（只有全程沙盘用的样式，它只有每一座沙盘都用的那一半）：这样的一行取的是它仅有的那一半。
 // 写着它的只会是全程沙盘（校验的规则 10 不让站点沙盘写它），全程沙盘的测试读的都是两半都有的东西（灯、雾、座子、route）。

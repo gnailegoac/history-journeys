@@ -49,7 +49,9 @@ const { createRoot } = await import('react-dom/client');
 const { StagePane } = await import('../../../src/ui/StagePane');
 const { resetFakeVisit } = await import('../../../src/ui/dev/fakeStage');
 const { pickStillEngine } = await import('../../../src/ui/stageEngineSource');
-const { STAGE_TEXT, stageDebugLine } = await import('../../../src/ui/text');
+const { STAGE_TEXT } = await import('../../../src/ui/text');
+// 2026-11-28 以前这个函数在 src/ui/text.ts 里：它搬到了自己的一个文件（带着 ?debug=1 的页面才取的一小块），怎么写没有动
+const { stageDebugLine } = await import('../../../src/ui/debugLine');
 
 const [FIRST, SECOND] = FIXTURE_HEADINGS;
 const table: StopTable = { kind: 'stop', key: 'f/s', scene: fixtureScene(), terrainUrl: 't.bin' };

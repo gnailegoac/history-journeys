@@ -4,7 +4,7 @@
 //   没取到：图片留着，栏上写 failed，说“沙盘没能摆出来，这里先放图片。”，按钮是“再试一次”——点了，图片那一层重挂一遍，那一小块重新去取；
 //           取到了回到平常的那一句；从头到尾不说“太慢”的那一句。图片也没取到的时候是“沙盘没能摆出来，正文可以照常读。”带“再试一次”。
 //   另外两处：收掉了的那一层后到的结果不算（连点两次“再试一次”）；立体的沙盘正在摆、摆好了的时候，那一小块没取到不写 failed（倒数第二条）。
-// content/ 里没有写这一种题签的沙盘：这里用的是带着图片的一座假沙盘，样式的名字是编的；取定格图的沙盘的那一处（src/stage/index.ts 的 loadStillEngine）
+// content/ 里没有写这一种题签的沙盘：这里用的是带着图片的一座假沙盘，样式的名字是编的；取定格图的沙盘的那一处（src/stage/engines.ts 的 loadStillEngine）
 // 换成一个记着被叫了几次的替身——交出来的是定格图的替身，摆出来的那一座带着一个由测试说了算的 named（真的那一处怎么交、真的定格图怎么摆，
 // 在 tests/stage/made-up-labels.test.ts 和 tests/unit/still-fit.test.ts 里）。竖着的纸条的沙盘（摆出来的那一座没有 named）走的还是原来的路：最后一条。
 // 在 Node 里跑，用那个很小的假 DOM。
@@ -34,8 +34,9 @@ const still = vi.hoisted(() => ({
   table: null as { gate: Promise<void>; asked: number } | null,
 }));
 
-vi.mock('../../../src/stage', async (original) => {
-  const actual = await original<typeof import('../../../src/stage')>();
+// 2026-11-28 以前换的是 src/stage（index.ts）：那几处搬到了 src/stage/engines.ts，页面从那里引，换的跟着是它
+vi.mock('../../../src/stage/engines', async (original) => {
+  const actual = await original<typeof import('../../../src/stage/engines')>();
   return {
     ...actual,
     probeWebgl: () => (still.table ? { webgl2: true, caveat: false } : actual.probeWebgl()),

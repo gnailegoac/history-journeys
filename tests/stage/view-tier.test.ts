@@ -94,7 +94,7 @@ const { scene } = realSceneFile(KEY);
 const headings = scene.sections.map((section) => section.heading);
 
 beforeAll(() => {
-  // 样式的登记表是页面那一边取到沙盘程序以后交进来的（src/stage/index.ts）；这里照样交
+  // 样式的登记表是页面那一边取到沙盘程序以后交进来的（src/stage/engines.ts）；这里照样交
   provideStyles(STYLES);
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
   vi.stubGlobal('document', fakeDocument());

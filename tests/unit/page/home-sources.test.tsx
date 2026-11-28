@@ -34,6 +34,26 @@ vi.mock('../../../src/domain/content', async (original) => {
   return { ...actual, loadFigureCards: () => ((globalThis as any).__cards ? Promise.resolve([...(globalThis as any).__cards]) : actual.loadFigureCards()) };
 });
 
+// 放图片的那一小块程序“先去要”的那一处（src/stage/engines.ts 的 warmStill）：照常去要，另外数着它被叫了几回（__stillWarms）。
+// 2026-11-28 添的，给文件末尾那一条用；别的各条照旧（首页的沙盘栏一摆上也叫它，那是它本来就做的）。
+vi.mock('../../../src/stage/engines', async (original) => {
+  const actual = await original<typeof import('../../../src/stage/engines')>();
+  return {
+    ...actual,
+    warmStill: () => {
+      (globalThis as any).__stillWarms = ((globalThis as any).__stillWarms ?? 0) + 1;
+      actual.warmStill();
+    },
+  };
+});
+
+// “来源”页自己的两栏（地形和水、图片）怎么读：平常照真的读，原样交回；测试放了一道门的时候（__sourcesGate，一个还没兑现的 Promise），等它开了才读。
+// 也是给文件末尾那一条用的。
+vi.mock('../../../src/ui/sourcesLines', async (original) => {
+  const actual = await original<typeof import('../../../src/ui/sourcesLines')>();
+  return { ...actual, loadFromContent: () => ((globalThis as any).__sourcesGate ? ((globalThis as any).__sourcesGate as Promise<void>).then(() => actual.loadFromContent()) : actual.loadFromContent()) };
+});
+
 const { act } = await import('react');
 const { createRoot } = await import('react-dom/client');
 const { HomePage } = await import('../../../src/ui/HomePage');
@@ -440,5 +460,35 @@ describe('“来源”页', () => {
     expect(inside.sort()).toEqual(['#/', SHIPPED_FONTS.sans.licence, SHIPPED_FONTS.song.licence, SHIPPED_FONTS.kai.licence, LIBRARY_LICENCES.react, LIBRARY_LICENCES.three].sort());
     for (const link of all.filter((one) => one.target !== null)) expect(link.href, '新开一页的链接是外面的地址').toMatch(/^https:\/\//);
     await page.unmount();
+  });
+
+  // 放图片的那一小块程序（定格图的沙盘）别的页面一打开就去要；这一页没有沙盘栏，一打开不要，等自己的两栏读到了再要——
+  // 读者从这里到首页、人物页、一站的时候它已经在了。这一条排在这一组的最后，也写在这个文件里：另开一个文件来摆“来源”页的话，
+  // 上面头一条（“架子马上就有”）等的“里面的东西比架子晚到”会在整套一起跑的时候落空。
+  it('放图片的那一小块程序：这一页一打开不去要，里面的东西到了、它自己的两栏还在读的时候也不要；两栏读到了才要，要一回', { timeout: 30_000 }, async () => {
+    const g = globalThis as any;
+    let open: () => void = () => {};
+    g.__sourcesGate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    g.__stillWarms = 0;
+    try {
+      const page = await mount('?stage=fake', 'sources');
+      // 里面的东西那一段程序到了（开头那一句印出来了），它自己的两栏还压着
+      await waitFor(() => page.q('.sources-lead') !== null);
+      await settle(80);
+      expect(page.all('main .quiet').map((line) => line.textContent)).toContain(SOURCES_TEXT.loading);
+      expect(g.__stillWarms).toBe(0);
+      // 放行：两栏读到了，这才去要，只叫一回
+      g.__sourcesGate = null;
+      await act(async () => open());
+      await waitFor(() => page.all('main .quiet').length === 0);
+      await waitFor(() => g.__stillWarms === 1);
+      await settle(60);
+      expect(g.__stillWarms).toBe(1);
+      await page.unmount();
+    } finally {
+      g.__sourcesGate = null;
+    }
   });
 });

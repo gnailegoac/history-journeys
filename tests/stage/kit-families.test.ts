@@ -84,7 +84,7 @@ describe('按家分块的零件：哪座沙盘取哪几家', () => {
     expect(calls).toEqual(['plants']);
     expect(Object.keys(kit.trees ?? {})).toEqual(['bamboo', 'cypress']);
     expect(kit.things).toEqual({});
-    // 交进去的登记表（页面上是 src/stage/index.ts 交的）就是不写 list 时用的那一张
+    // 交进去的登记表（页面上是 src/stage/engines.ts 交的）就是不写 list 时用的那一张
     provideFamilies(counted);
     expect(familiesOf(onlyBamboo).map((f) => f.name)).toEqual(['plants']);
     provideFamilies([]);

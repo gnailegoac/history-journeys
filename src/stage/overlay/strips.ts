@@ -20,7 +20,7 @@ import type { LabelKitMaker, StripInput, StripLayer, StripPlacement, StripPlacer
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
- * 另一种题签（平着的纸条，./slips.ts，写了这一种的沙盘才下载）是页面那一边取来、记在容器上的（src/stage/index.ts）：
+ * 另一种题签（平着的纸条，./slips.ts，写了这一种的沙盘才下载）是页面那一边取来、记在容器上的（src/stage/engines.ts）：
  * 挂在这个容器里的那一层题签就照它造、照它摆。root 是那一层的元素（它在上面记下自己是哪一种，样式表照着挑）。
  * 没有记的容器（竖着的纸条的沙盘从来不记），下面的每一处都照原来的走。
  * 记了就不收回——靠的是一个容器从头到尾只摆一座沙盘：沙盘栏换一座沙盘就换一个容器（src/ui/StagePane.tsx 里那一层的 key 是沙盘的 key）。

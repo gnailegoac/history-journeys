@@ -30,7 +30,9 @@ function target(fromFile: string, spec: string): string | null {
 describe('src/ 不引 tests/', () => {
   it('读得到要查的文件；这个查法认得出引入', () => {
     expect(Object.keys(sources).length).toBeGreaterThan(50);
-    expect(importsOf(sources['/src/stage/index.ts'])).toContain('./three/routeLevel');
+    // 2026-11-28 以前这一句读的是 src/stage/index.ts：取沙盘程序的几处搬到了 engines.ts，那一句动态 import 跟着在那里；index.ts 只把它们转出去
+    expect(importsOf(sources['/src/stage/engines.ts'])).toContain('./three/routeLevel');
+    expect(importsOf(sources['/src/stage/index.ts'])).toEqual(['./engines', './still']);
     expect(target('/src/stage/three/view.ts', '../ground/route')).toBe('/src/stage/ground/route');
     expect(target('/src/stage/three/view.ts', '../../../tests/tools/route/paint')).toBe('/tests/tools/route/paint');
     expect(target('/src/stage/three/view.ts', 'three')).toBeNull();

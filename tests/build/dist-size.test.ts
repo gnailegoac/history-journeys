@@ -578,7 +578,7 @@ describe('定格图的沙盘那一块', () => {
     expect(still, `清单里没有 ${STILL_ENTRY} 这一项：它回到了页面的程序里（页面的哪个文件静态引了它，或者引了 src/stage/index.ts），或者挪了地方（挪了就改 tests/content/budgetRules.ts 的 STILL_ENTRY）`).toBeDefined();
     expect(still.isDynamicEntry, '定格图的沙盘那一块在清单里没有标成“用到时才下载”').toBe(true);
     for (const entry of [PAGE_ENTRY, ENGINE_ENTRY, ROUTE_ENTRY]) expect(staticClosure(manifest, entry), `定格图的沙盘那一块成了 ${entry} 一来就带着的东西`).not.toContain(STILL_ENTRY);
-    // 它另外要下载的只有它自己那一个文件：它和别的块共用的东西（题签、比例尺、打包的工具给类的字段用的小函数）没有另拆一块——
+    // 它另外要下载的只有它自己那一个文件：它和别的块共用的东西（题签、比例尺；类的字段照“定义”的规矩编的时候还有打包的工具给字段用的小函数）没有另拆一块——
     // 另拆了，那一块会落进沙盘程序静态带着的东西里，沙盘程序就成了两个文件
     const pageKeys = staticClosure(manifest, PAGE_ENTRY);
     const have = new Set(pageKeys.map((key) => manifest[key].file));
@@ -648,6 +648,20 @@ describe('从页面的程序里搬出去的另外两小块：潜的规矩和先�
       expect(page.includes(word), `页面一打开就下载的程序里有“${word}”`).toBe(false);
     }
     console.log(`  ${lines.join('\n  ')}`);
+  });
+});
+
+// 2026-11-28 起类的字段照普通的赋值编译（tsconfig.json 里 useDefineForClassFields 写的是 false）。构建要照老平板读得懂的写法出（vite.config.ts 的
+// build.target），照“定义”的规矩编的话，打包的工具给每个字段（带初值的、不带初值的都是）叫一个小函数（里面有 Symbol.toPrimitive 那一句）：那个小函数和每一处叫它的地方
+// 都落在沙盘程序那一边，那一边的份最紧（每一座沙盘要下载的合计，上限 230,000）。这个选项改回去，沙盘程序那一块大五百多字节——上限的数要等真超了才说，
+// 这一条当场说是谁。改它不只是大小的事：每个类的字段换一种编法，定格图要重新对一遍（拍到别处，和仓库里的逐字节比）。
+describe('类的字段照普通的赋值编译', () => {
+  it('构建出来的程序里，哪一个文件都没有打包的工具给类的字段用的那个小函数', () => {
+    expect(existsSync(MANIFEST), '没有 dist/.vite/manifest.json：先运行 npm run build').toBe(true);
+    const scripts = filesEnding('.js');
+    expect(scripts.length).toBeGreaterThan(0);
+    const withHelper = scripts.filter((file) => utf8.decode(readFileSync(inDistFolder(file))).includes('toPrimitive'));
+    expect(withHelper, '这几个文件里有给类的字段用的小函数：tsconfig.json 的 useDefineForClassFields 不是 false 了，或者哪个文件自己另写了编法').toEqual([]);
   });
 });
 

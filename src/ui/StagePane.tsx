@@ -95,6 +95,46 @@ const LOADING_LINE_AFTER_MS = 1500;
 const STILL_WAIT_MS = 1500;
 /** 地址里带 ?debug=1 时，那一行读数隔多久（毫秒）重写一次。 */
 const DEBUG_EVERY_MS = 1000;
+/**
+ * 立体的沙盘最多等一小块程序这么久（毫秒），到点了还没有回话就不等它：等放图片的那一小块的，到点了去取沙盘程序；
+ * 等潜的那一小块的，到点了摆全程沙盘（那一小块晚到的话到了再听上）。
+ */
+const CHUNK_WAIT_MS = 1000;
+
+/**
+ * 哪一小块（'still' 是放图片的，'dive' 是潜的）叫人等满过 CHUNK_WAIT_MS、到现在还没有回话：同一个请求还在路上的时候，
+ * 后来等它的（读者换了一页，沙盘重摆一遍）不再陪它等一遍。它有了回话（到了、没取到）就抹掉：下一个请求照旧等。
+ */
+const overdue: Record<string, boolean> = {};
+
+/**
+ * 等一小块程序（what，见 overdue）有回话，可是最多等 CHUNK_WAIT_MS：它到了、没取到（wait 自己不拒绝），或者到点了，哪一样先来，came 就兑现；
+ * 它已经叫人等满过一回、还没有回话的，came 当场兑现。
+ * 钟从叫这里的那一刻数起；stop 把钟收掉（等的那一处被拿走的时候叫）。平常那一小块早就在手上，came 几个微任务就兑现，钟当场收掉。
+ * 只有这个文件用；写成 export 是为了测试能单独叫它（两小块各记各的：tests/unit/page/dive-chunk-pane.test.tsx）。
+ */
+export function atMost(what: string, wait: Promise<unknown>): { came: Promise<unknown>; stop: () => void } {
+  let timer = 0;
+  const stop = (): void => window.clearTimeout(timer);
+  const late = new Promise<void>((go) => {
+    if (overdue[what]) go();
+    else
+      timer = window.setTimeout(() => {
+        overdue[what] = true;
+        go();
+      }, CHUNK_WAIT_MS);
+  });
+  return {
+    came: Promise.race([
+      wait.then(() => {
+        stop();
+        overdue[what] = false;
+      }),
+      late,
+    ]),
+    stop,
+  };
+}
 
 interface Props {
   /** 正在读的是不是一站。人物页（和首页）上为 false。 */
@@ -424,8 +464,8 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
   const topRef = useRef<Picture>('none');
   // 图片出来了没有（摆好的那一刻要当场知道）。
   const stillUpRef = useRef(false);
-  // 放图片的那一层挂上了没有：立体的沙盘等它挂上（图片的下载先发出去）再去取沙盘程序。
-  const stillStarted = useRef<Promise<void> | null>(null);
+  // 放图片的那一层挂上了没有：立体的沙盘等它挂上（图片的下载先发出去）再去取沙盘程序——最多等到这一层为它那一小块等满 CHUNK_WAIT_MS。
+  const stillStarted = useRef<Promise<unknown> | null>(null);
   // 嫌慢的那一座沙盘还留在原处：到时候用它关掉、换下一步。
   const endSlow = useRef<(() => void) | null>(null);
   const firstBuild = useRef(true);
@@ -626,7 +666,9 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
       setStillsOff(true);
     };
 
-    stillStarted.current = stillSource()
+    // 放图片的程序是另一小块，平常早就在手上；它偏偏卡住的时候，立体的沙盘不陪着死等：从这一层开始等它的这一刻数起，
+    // 到点了下面“摆立体的沙盘”那一段就往下走（atMost；同一个请求已经叫哪一栏等满过一回的，这一层不再等）。它后来到了，这一层还在（沙盘还没稳稳盖上）就照常挂上、放图片。
+    const hung = stillSource()
       .then((engine) => {
         if (cancelled || !stillHost.current) return;
         const first = goalRef.current;
@@ -673,9 +715,12 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
         );
       })
       .catch((reason) => giveUpStills(reason));
+    const wait = atMost('still', hung);
+    stillStarted.current = wait.came;
 
     return () => {
       cancelled = true;
+      wait.stop();
       unsubscribe.splice(0).forEach((off) => off());
       if (view) {
         try {
@@ -694,12 +739,14 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
   }, [table, marks, stillSource, stillWanted, labelTry, readInsets, showViewInfo, keepFocus]);
 
   // 从全程沙盘到一站自己的沙盘：先潜下去，再换页。只有全程沙盘听；哪一下算数、先后怎么排，都在 ./dive.ts——那是另一小块程序，
-  // 这里只备好“去取它、取到了就听上”的那一步（armDive），由下面“摆立体的沙盘”那一段和沙盘程序一起叫、等它有了回话才摆：
-  // 栏上写着“摆好了”的时候，点一站一定已经有人听着（tests/e2e/dive.spec.ts 等到摆好就点）。只放图片的栏不摆沙盘，也就不取它。
+  // 这里只备好“去取它、取到了就听上”的那一步（armDive），由下面“摆立体的沙盘”那一段和沙盘程序一起叫、等它有了回话才摆——最多等
+  // CHUNK_WAIT_MS：它卡住了，沙盘不陪着死等，到点了照常摆。栏上写着“摆好了”的时候点一站，它到了就潜（平常它早就到了：
+  // tests/e2e/dive.spec.ts 等到摆好就点），还没到就照平常换页；它晚到，到的那一刻就听上，从此点了就潜，沙盘不用重摆。只放图片的栏不摆沙盘，也就不取它。
   // 那一小块没取到：这一栏不潜，点了照平常换页（和 ?dive=none 一样），什么也不说；下一回摆沙盘的时候再取。开关关着（divesHere）的不取。
+  // 没有地方可潜的也不取、不等：各站的印里没有哪一站有自己的沙盘（own），在这座全程沙盘上点哪一站都是照平常换页。
   // 这一段要排在“摆立体的沙盘”前面：同一次重画里它先跑，那一段叫到的才是这一回备好的那一步。
   useEffect(() => {
-    if (table.kind !== 'route' || !divesHere()) return;
+    if (table.kind !== 'route' || !divesHere() || !Object.values(marks ?? {}).some((mark) => mark.own)) return;
     const figureId = table.key.split('/')[0];
     let ended = false;
     let end = (): void => {};
@@ -761,6 +808,8 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
     let view: StopStageView | null = null;
     const unsubscribe: (() => void)[] = [];
     let fadeTimer = 0;
+    // 等潜的那一小块的那个钟（见 start）：这一回摆沙盘被收掉的时候一起收。
+    let diveWait: ReturnType<typeof atMost> | undefined;
     const slot = tableSlot.current;
 
     const lineTimer = window.setTimeout(() => setLate(true), Math.max(0, LOADING_LINE_AFTER_MS - (Date.now() - since)));
@@ -838,7 +887,7 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
     };
 
     const start = async () => {
-      // 放图片的那一层先挂上，再往下走。
+      // 放图片的那一层先挂上，再往下走；它那一小块程序卡住了，这里最多等到那一层为它等满 CHUNK_WAIT_MS（见那一层的 atMost）。
       if (stillStarted.current) await stillStarted.current;
       if (cancelled) return;
       // 下载沙盘程序之前先问：这个浏览器画得了吗。画不了就不下载。
@@ -846,8 +895,13 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
         cannotDraw('no-webgl2');
         return;
       }
-      // 沙盘程序和潜的那一小块（全程沙盘才有，见上面的 armDive）一起要，两样都有了回话才往下摆。
-      const [engine] = await Promise.all([pickStageEngine(table.scene.style), armDive.current?.()]);
+      // 沙盘程序和潜的那一小块（全程沙盘才有，见上面的 armDive）一起要。沙盘程序到了，那一小块也有了回话、或者等它满了 CHUNK_WAIT_MS，才往下摆
+      // （它已经叫沙盘等满过一回、还没有回话的，这一回不再等它）。
+      // 先叫沙盘程序、后叫那一小块：两个请求照这个先后发出去，那一小块不抢在沙盘程序前头。
+      const coming = pickStageEngine(table.scene.style);
+      const dive = armDive.current?.();
+      diveWait = dive && atMost('dive', dive);
+      const [engine] = await Promise.all([coming, diveWait?.came]);
       if (cancelled || !host.current) return;
       // 读者自己要的是减配的一档；地址里指定了哪一档就是哪一档；都没有，由沙盘程序自己挑。
       const wanted: StageTier | undefined = asked ? 'reduced' : urlTier === 'full' || urlTier === 'reduced' ? urlTier : undefined;
@@ -926,6 +980,7 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
       cancelled = true;
       window.clearTimeout(lineTimer);
       window.clearTimeout(fadeTimer);
+      diveWait?.stop();
       endSlow.current = null;
       close();
     };

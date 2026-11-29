@@ -20,20 +20,29 @@ export { probeWebgl } from './support';
 
 /** 定格图的沙盘：那一小块到了以后记在这里。 */
 let still: StageEngine | undefined;
-/** 正在路上的那一次；没取到就忘掉，下一回再取。 */
+/** 正在路上的那一趟（头一回没取到的话，连同它自己再取的那一回）；两回都没取到就忘掉，下一回再取。 */
 let stillOnTheWay: Promise<StageEngine> | undefined;
+/**
+ * 那一小块头一回没取到，隔这么久（毫秒）自己再取一回：和一张图片取不到的时候隔的一样长（./still/engine.ts 的 RETRY_AFTER_MS——
+ * 那个数在那一小块里面，这里引不得，另写一遍；tests/unit/still-chunk.test.ts 守着两个数一样）。
+ */
+export const STILL_AGAIN_MS = 400;
+const askStill = () => import('./still');
 const fetchStill = (): Promise<StageEngine> =>
-  (stillOnTheWay ??= import('./still').then(
-    // 比例尺取多长（./scale.ts）从这里交进去：页面的程序里有一处用着它，它那个文件才留在页面的程序里，
-    // 不然它被那一小块和沙盘程序共用，打包的工具会把它另拆成一个文件（沙盘程序就成了两个文件；tests/build/dist-size.test.ts 守着）。
-    (got) => (got.provideScale(chooseScale), (still = got.stillEngine)),
-    (reason) => {
-      stillOnTheWay = undefined;
-      throw reason;
-    },
-  ));
+  (stillOnTheWay ??= askStill()
+    // 网断了一下的时候，等着它的那一栏不用为它先说“没有图片”：歇一下再取一回，还取不到才算没取到
+    .catch(() => new Promise((go) => setTimeout(go, STILL_AGAIN_MS)).then(askStill))
+    .then(
+      // 比例尺取多长（./scale.ts）从这里交进去：页面的程序里有一处用着它，它那个文件才留在页面的程序里，
+      // 不然它被那一小块和沙盘程序共用，打包的工具会把它另拆成一个文件（沙盘程序就成了两个文件；tests/build/dist-size.test.ts 守着）。
+      (got) => (got.provideScale(chooseScale), (still = got.stillEngine)),
+      (reason) => {
+        stillOnTheWay = undefined;
+        throw reason;
+      },
+    ));
 
-/** 先把定格图的沙盘那一小块要来：到了、正在路上的时候什么也不做；没取到不要紧（不说什么），用到它的时候、下一回叫这里的时候再取。 */
+/** 先把定格图的沙盘那一小块要来：到了、正在路上的时候什么也不做；没取到（两回都没取到）不要紧（不说什么），用到它的时候、下一回叫这里的时候再取。 */
 export const warmStill = (): void => void fetchStill().catch(() => {});
 
 /** 另一种题签（平着的纸条）的那一小块程序交出来的东西：给一层题签造一份。 */
@@ -80,7 +89,7 @@ export async function loadStageEngine(style?: string, rows?: readonly StyleRow[]
 
 /**
  * 定格图的沙盘。它那一小块到了以后（平常页面一打开就要来了），哪一种题签都不等：交回的是一个已经兑现的 Promise；
- * 还没到，等它到；没取到，拒绝（页面照“这一次不放图片”办，读到另一小节、网又通了再叫一次这里，重新取）。
+ * 还没到，等它到；没取到（头一回没取到的，隔 STILL_AGAIN_MS 自己再取过一回了），拒绝（页面照“这一次不放图片”办，读到另一小节、网又通了再叫一次这里，重新取）。
  * 竖着的纸条的沙盘：里面就是定格图的沙盘本身（和没有另一种题签的时候一样快）。
  * style 的意思同上，题签是另一种的：那一小块程序这时去取，不等它——交出去的沙盘每摆一座，把“那一小块到了、记在这个容器上了”交给那一座（StageOptions.labels）：
  * 图片马上摆，题签到了再摆上去；没取到，那一座的 named 拒绝，页面说“沙盘没能摆出来”、给“再试一次”，点了再叫一次这里，重新取。

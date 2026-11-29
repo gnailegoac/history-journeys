@@ -1,8 +1,12 @@
 // 从全程沙盘潜到一站自己的沙盘，规矩和先后是单独的一小块程序（src/ui/dive.ts），摆全程沙盘的栏用动态 import 取它（src/ui/StagePane.tsx）。这里查沙盘栏怎么接：
 //   它和沙盘程序一起取，两样都有了回话才摆沙盘——它还没到，沙盘不摆（栏上写着 loading），点一站没有人拦；
+//   可是不死等：等它满了一秒钟（差一毫秒都还没有）它还没有回话，沙盘照常摆好，这时候点一站没有人拦；它后来到了，当场听上，
+//   沙盘不重摆，从此点了就潜（那一秒钟用测试的工具的假钟走，不看墙上的钟）；
+//   那一秒钟为同一个请求只白等一回：它叫沙盘等满过一秒钟、还没有回话，沙盘重摆的时候不再等它；它有了回话以后的下一个请求照旧等；
 //   它到了：沙盘摆出来；栏上写着“摆好了”的那一下点一站有自己的沙盘的，被拦下，栏上写着正往哪一站潜；
 //   它没取到：沙盘照常摆好，点了没有人拦（照平常换页），栏上不写潜的记号，什么也不说；下一回摆沙盘的时候再取一遍；
 //   开关关着（沙盘的替身不带 ?dive=1；?dive=none）、只放图片的栏：不取它；
+//   各站的印里没有哪一站有自己的沙盘（没有地方可潜）：不取它，也不等它；
 //   它还在路上的时候栏拿走了、各站的印换了一份：晚到的那一块不替已经不在的那一回听上（窗口上不多出一个没有人收的）。
 // 文件末尾另有一条，查另一小块什么时候取——?debug=1 那一行读数怎么写（src/ui/debugLine.ts）：地址里带着 ?debug=1、沙盘摆好了才取，
 // 不带的一回也不取（这里只数它被取了几回；那一行怎么写在 tests/unit/page/pane-stills.test.tsx）。
@@ -27,6 +31,8 @@ const table: RouteTable = { kind: 'route', key: 'su-shi/route', scene: route, te
 /** 有自己的沙盘的一站，和没有的一站（照 figure.json 里写的 table）。 */
 const OWN = figure.stops.find((stop) => stop.table === true)!.id;
 const BARE = figure.stops.find((stop) => stop.table !== true)!.id;
+/** 有自己的沙盘的各站里排在最后的一站：它不是头一站，也不是上面的 OWN（文件末尾前一条用它：各站的印里只有它一站“有自己的沙盘”）。 */
+const LATER = [...figure.stops].reverse().find((stop) => stop.table === true)!.id;
 
 /** 那一小块的替身：取了几回；每一回怎么了结由测试说（放行、取不到）。 */
 const chunk = { asked: 0, settle: [] as { come: () => void; fail: () => void }[] };
@@ -44,11 +50,18 @@ const debugLineChunk = async (original: <T>() => Promise<T>): Promise<Record<str
   return { ...(await original<typeof import('../../../src/ui/debugLine')>()) };
 };
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** 真的钟（有的测试把页面用的钟换成假的：等取文件、等重画用的还是真的这一个）。 */
+const realTimeout = setTimeout;
+const sleep = (ms: number) => new Promise((resolve) => realTimeout(resolve, ms));
+/** 页面用的钟换成假的：定的时只在测试叫它走的时候走。 */
+const holdTheClock = () => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 const attr =(el: MiniElement | null, name: string) => el?.getAttribute(name) ?? null;
 
-/** 从头装一遍页面的程序，在人物页的栏里摆上全程沙盘（不带时间轴：这里不查它）。 */
-async function mount(search: string) {
+/**
+ * 从头装一遍页面的程序，在人物页的栏里摆上全程沙盘（不带时间轴：这里不查它）。
+ * nowhere 是真的时候，各站的印上一站也不写“有自己的沙盘”（own）：这座全程沙盘上没有地方可潜。
+ */
+async function mount(search: string, nowhere = false) {
   vi.resetModules();
   vi.doMock('../../../src/ui/dive', diveChunk);
   vi.doMock('../../../src/ui/debugLine', debugLineChunk);
@@ -66,7 +79,13 @@ async function mount(search: string) {
   const container = doc.createElement('div');
   doc.body.appendChild(container);
   const root = createRoot(container as any);
-  const marksNow = (): StageOptions['marks'] => stopMarks(figure, (stopId) => `#/su-shi/${stopId}`);
+  let bare = nowhere;
+  /** 写了的时候：各站的印里只有这一站还写着“有自己的沙盘”。 */
+  let only: string | undefined;
+  const marksNow = (): StageOptions['marks'] => {
+    const all = stopMarks(figure, (stopId) => `#/su-shi/${stopId}`);
+    return bare || only ? Object.fromEntries(Object.entries(all).map(([id, mark]) => [id, { ...mark, own: !bare && id === only && mark.own }])) : all;
+  };
   let marks = marksNow();
   const render = () =>
     act(async () => {
@@ -80,9 +99,24 @@ async function mount(search: string) {
     while (!ok() && Date.now() < end) await settle(10);
     if (!ok()) throw new Error(`等不到：${what}`);
   };
+  /** 假钟走 ms 毫秒（只在把钟换成假的那几条里用）。 */
+  const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  /** 等到 ok() 成立，一边等一边让假钟一小步一小步地走（沙盘的替身摆好要过它自己定的一小会儿）。 */
+  const passing = async (ok: () => boolean, what: string, ms = 10_000) => {
+    const end = Date.now() + ms;
+    while (!ok() && Date.now() < end) {
+      await tick(10);
+      await settle(5);
+    }
+    if (!ok()) throw new Error(`等不到：${what}`);
+  };
   return {
     settle,
     until,
+    tick,
+    passing,
+    /** 栏里摆着的那一座沙盘的替身（看它是不是还是原来的那一座）。 */
+    tableNode: () => container.querySelector('.stage-host .fake-stage'),
     state: () => attr(pane(), 'data-stage-state'),
     picture: () => attr(pane(), 'data-stage-picture'),
     diving: () => attr(pane(), 'data-stage-dive'),
@@ -115,8 +149,13 @@ async function mount(search: string) {
     },
     /** 按栏里的一个按钮。 */
     click: (selector: string) => act(async () => container.querySelector(selector)!.click()),
-    /** 各站的印换了一份（内容一样）：这一栏照新的重听一遍、重摆一遍沙盘。 */
-    remark: () => {
+    /**
+     * 各站的印换了一份（内容一样；写了 nowhere 就照它换成“没有地方可潜”或者“有地方可潜”的一份；写了 onlyOwn，有地方可潜的那一份里只有那一站
+     * 还写着“有自己的沙盘”）：这一栏照新的重听一遍、重摆一遍沙盘。
+     */
+    remark: (nowhere = bare, onlyOwn?: string) => {
+      bare = nowhere;
+      only = onlyOwn;
       marks = marksNow();
       return render();
     },
@@ -129,12 +168,15 @@ async function mount(search: string) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('潜的规矩和先后是单独的一小块：摆全程沙盘的栏和沙盘程序一起取它，它有了回话才摆沙盘', () => {
-  it('它还没到：沙盘不摆，栏上写着 loading，点一站没有人拦；到了：沙盘摆出来，栏上写着“摆好了”的那一下点有自己的沙盘的一站，被拦下，栏上写着正往哪一站潜；点没有自己的沙盘的一站不拦', { timeout: 60_000 }, async () => {
+  it('它还没到，等它还不满一秒（差一毫秒）：沙盘不摆，栏上写着 loading，点一站没有人拦；到了：沙盘摆出来，栏上写着“摆好了”的那一下点有自己的沙盘的一站，被拦下，栏上写着正往哪一站潜；点没有自己的沙盘的一站不拦', { timeout: 60_000 }, async () => {
+    holdTheClock();
     const page = await mount('?stage=fake&dive=1');
     await page.until(() => chunk.settle.length === 1, '那一小块被取了一回');
+    await page.tick(999);
     await page.settle(80);
     expect(page.state()).toBe('loading');
     expect(page.tables()).toBe(0);
@@ -142,7 +184,9 @@ describe('潜的规矩和先后是单独的一小块：摆全程沙盘的栏和�
     expect(await page.press(OWN)).toBe(false);
     expect(page.diving()).toBeNull();
     await page.act(() => chunk.settle[0].come());
-    await page.until(() => page.state() === 'ready' && page.picture() === 'table', '全程沙盘摆好了');
+    // 它到了、听上了（这一步假钟不走：还差着的那一毫秒没有过，沙盘是等到了它才摆的）
+    await page.until(() => page.listening() === 1, '那一小块到了、听上了');
+    await page.passing(() => page.state() === 'ready' && page.picture() === 'table', '全程沙盘摆好了');
     // 摆好了的这一下：已经有人听着
     expect(page.listening()).toBe(1);
     expect(await page.press(BARE)).toBe(false);
@@ -153,6 +197,86 @@ describe('潜的规矩和先后是单独的一小块：摆全程沙盘的栏和�
     expect(chunk.asked).toBe(1);
     await page.unmount();
     // 栏拿走了：不再听
+    expect(page.listening()).toBe(0);
+  });
+
+  it('它一直没有回话：等它满了一秒钟（差一毫秒还没有），沙盘照常摆好，栏上写着“摆好了”，没有人听着，点有自己的沙盘的一站没有人拦（照平常换页），栏上不写潜的记号，什么也不说；它这时候才到：当场听上（一个人），沙盘还是原来的那一座，点了就潜', { timeout: 60_000 }, async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    holdTheClock();
+    const page = await mount('?stage=fake&dive=1');
+    await page.until(() => chunk.settle.length === 1, '那一小块被取了一回');
+    await page.tick(999);
+    await page.settle(80);
+    expect(page.state()).toBe('loading');
+    expect(page.tables()).toBe(0);
+    await page.tick(1);
+    // 到点了沙盘就摆上：这一步假钟不再走（等得比一秒钟长的话，这里等不到）
+    await page.until(() => page.tables() === 1, '到点了沙盘就摆上（假钟不再走）');
+    await page.passing(() => page.state() === 'ready' && page.picture() === 'table', '全程沙盘摆好了');
+    expect(page.listening()).toBe(0);
+    expect(await page.press(OWN)).toBe(false);
+    expect(page.diving()).toBeNull();
+    expect(page.fakeDive()).toBeNull();
+    expect(page.said()).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    // 那一小块这时候才到：不重摆沙盘，当场听上
+    const standing = page.tableNode();
+    await page.act(() => chunk.settle[0].come());
+    await page.until(() => page.listening() === 1, '晚到的那一块听上了');
+    expect(page.state()).toBe('ready');
+    expect(page.tableNode()).toBe(standing);
+    expect(await page.press(BARE)).toBe(false);
+    expect(page.diving()).toBeNull();
+    expect(await page.press(OWN)).toBe(true);
+    expect(page.diving()).toBe(OWN);
+    expect(page.fakeDive()).toBe(OWN);
+    expect(chunk.asked).toBe(1);
+    await page.unmount();
+    expect(page.listening()).toBe(0);
+  });
+
+  it('它叫沙盘等满过一秒钟、到现在还没有回话：沙盘重摆一遍，不再为它等——假钟不走，沙盘就摆上了，它还是只被取过一回，没有人听着；它这才说取不到：再重摆一遍取的是新的一回，又为它等满一秒钟（差一毫秒还没有）；这一回它到了：听着的是一个人，点了就潜', { timeout: 60_000 }, async () => {
+    holdTheClock();
+    const page = await mount('?stage=fake&dive=1');
+    const ready = () => page.state() === 'ready' && page.picture() === 'table';
+    /** 画面断了，读者点“重新摆出来”：这一栏没有重挂，各站的印也没有换，沙盘从头再摆一遍。交回断掉的那一座。 */
+    const again = async () => {
+      const before = page.tableNode();
+      await page.click('.fake-stage-lose');
+      await page.passing(() => page.state() === 'lost', '画面断了');
+      await page.click('.stage-retry');
+      return before;
+    };
+    await page.until(() => chunk.settle.length === 1, '那一小块被取了一回');
+    await page.tick(1000);
+    await page.passing(ready, '全程沙盘摆好了');
+    // 重摆一遍：还是那一个请求、还没有回话——不再陪它等一秒钟（假钟不走）
+    const first = await again();
+    await page.until(() => page.tables() === 1 && page.tableNode() !== first, '不再为它等：假钟不走，新的一座沙盘就摆上了');
+    await page.passing(ready, '全程沙盘又摆好了');
+    expect(chunk.asked).toBe(1);
+    expect(page.listening()).toBe(0);
+    // 它这才说取不到：那一笔抹掉。再重摆一遍，取的是新的一回——照旧为它等满一秒钟
+    await page.act(() => chunk.settle[0].fail());
+    await page.settle(40);
+    await again();
+    await page.until(() => chunk.settle.length === 2, '那一小块被取了第二回');
+    await page.tick(999);
+    await page.settle(80);
+    expect(page.tables()).toBe(0);
+    expect(page.state()).toBe('loading');
+    await page.tick(1);
+    await page.until(() => page.tables() === 1, '等满了一秒钟，沙盘摆上了（假钟不再走）');
+    await page.act(() => chunk.settle[1].come());
+    await page.until(() => page.listening() === 1, '晚到的那一块听上了');
+    await page.passing(ready, '全程沙盘第三回摆好了');
+    expect(page.listening()).toBe(1);
+    expect(await page.press(OWN)).toBe(true);
+    expect(page.diving()).toBe(OWN);
+    expect(chunk.asked).toBe(2);
+    await page.unmount();
     expect(page.listening()).toBe(0);
   });
 
@@ -187,6 +311,14 @@ describe('潜的规矩和先后是单独的一小块：摆全程沙盘的栏和�
     await page.until(() => chunk.settle.length === 1, '那一小块被取了一回');
     await page.act(() => chunk.settle[0].come());
     await page.until(() => page.state() === 'ready' && page.picture() === 'table' && page.listening() === 1, '全程沙盘摆好了');
+    // 沙盘重摆一遍（画面断了，读者点“重新摆出来”——这一栏没有重挂，各站的印也没有换）：听着的还是原来的那一个人，不多出一个；那一小块不再去取
+    await page.click('.fake-stage-lose');
+    await page.until(() => page.state() === 'lost', '画面断了');
+    await page.click('.stage-retry');
+    await page.until(() => page.state() === 'ready' && page.picture() === 'table', '全程沙盘又摆好了');
+    await page.settle(60);
+    expect(page.listening()).toBe(1);
+    expect(chunk.asked).toBe(1);
     await page.remark();
     await page.until(() => page.state() === 'ready' && page.picture() === 'table' && page.listening() === 1, '全程沙盘又摆好了');
     expect(chunk.asked).toBe(1);
@@ -206,6 +338,80 @@ describe('潜的规矩和先后是单独的一小块：摆全程沙盘的栏和�
       expect(await page.press(OWN), search).toBe(false);
       expect(page.diving(), search).toBeNull();
       await page.unmount();
+    }
+  });
+
+  it('各站的印里没有哪一站有自己的沙盘（这座全程沙盘上没有地方可潜）：不取它，也不等它——沙盘照常摆好，没有人听着，点哪一站都没有人拦，什么也不说；各站的印换成有地方可潜的一份：这才取一回，到了点了就潜', { timeout: 60_000 }, async () => {
+    const page = await mount('?stage=fake&dive=1', true);
+    await page.until(() => page.state() === 'ready' && page.picture() === 'table', '全程沙盘摆好了');
+    await page.settle(60);
+    expect(chunk.asked).toBe(0);
+    expect(page.listening()).toBe(0);
+    expect(await page.press(OWN)).toBe(false);
+    expect(await page.press(BARE)).toBe(false);
+    expect(page.diving()).toBeNull();
+    expect(page.said()).toEqual([]);
+    // 换成有地方可潜的一份：只有排在后面的一站（LATER）有自己的沙盘，头一站没有——“有没有地方可潜”看的是每一站，不是头一站
+    expect(LATER).not.toBe(OWN);
+    expect(figure.stops[0].id).not.toBe(LATER);
+    await page.remark(false, LATER);
+    await page.until(() => chunk.settle.length === 1, '那一小块被取了一回');
+    await page.act(() => chunk.settle[0].come());
+    await page.until(() => page.state() === 'ready' && page.picture() === 'table' && page.listening() === 1, '全程沙盘又摆好了');
+    expect(await page.press(OWN)).toBe(false);
+    expect(page.diving()).toBeNull();
+    expect(await page.press(LATER)).toBe(true);
+    expect(page.diving()).toBe(LATER);
+    expect(chunk.asked).toBe(1);
+    await page.unmount();
+    expect(page.listening()).toBe(0);
+  });
+
+  it('它还没有回话的时候栏拿走了：等它的那个钟一起收掉，没有留下一个没人管的定时', { timeout: 60_000 }, async () => {
+    holdTheClock();
+    const page = await mount('?stage=fake&dive=1');
+    await page.until(() => chunk.settle.length === 1, '那一小块被取了一回');
+    await page.tick(500);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await page.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    await page.act(() => chunk.settle.forEach((one) => one.come()));
+    await page.settle(60);
+    expect(page.listening()).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('“叫人等满过一秒钟、还没有回话”两小块各记各的：放图片的那一小块等满过了，等它的不再等，等潜的那一小块的照旧等满自己的一秒钟（差一毫秒还没有）；反过来也一样', { timeout: 60_000 }, async () => {
+    holdTheClock();
+    const never = new Promise<void>(() => {});
+    /** 这一处等到了没有（came 兑现了没有）。 */
+    const watch = (wait: { came: Promise<unknown> }) => {
+      let came = false;
+      void wait.came.then(() => (came = true));
+      return () => came;
+    };
+    for (const [first, other] of [
+      ['still', 'dive'],
+      ['dive', 'still'],
+    ]) {
+      // 每一轮从头装一遍：记着的那几笔从零起
+      vi.resetModules();
+      const { atMost } = await import('../../../src/ui/StagePane');
+      const ranOut = watch(atMost(first, never));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(ranOut(), first).toBe(true);
+      // 同一小块、还是没有回话：不再等（假钟不走）
+      const again = watch(atMost(first, never));
+      await sleep(5);
+      expect(again(), first).toBe(true);
+      // 另一小块：照旧等满它自己的一秒钟
+      const others = watch(atMost(other, never));
+      await vi.advanceTimersByTimeAsync(999);
+      await sleep(5);
+      expect(others(), other).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await sleep(5);
+      expect(others(), other).toBe(true);
     }
   });
 

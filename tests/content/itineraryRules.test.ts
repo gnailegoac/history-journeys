@@ -603,8 +603,12 @@ describe('链、出处、站', () => {
     expect(problems((copy) => stretch(copy, 't31').sourceIds.push('nobody'))).toEqual([expect.stringContaining('在 sources 里找不到')]);
   });
 
-  it('落在一站讲的年月里的各段没有连在一起：通不过', () => {
-    expect(problems((copy) => (stretch(copy, 't18').stopYearsOf = null))).toContainEqual(expect.stringContaining('没有连在一起'));
+  it('落在一站讲的年月里的各段可以分成几截；有一截里没有住在这一站的一段：通不过', () => {
+    // 一站的年月分成前后两截是许的（另一种人生里一站的年月要分两段讲：去了别处，又回来）：出差救灾的那一段（t18）不算在杭州名下，
+    // 杭州的各段就分成两截（t16、t17 和 t19），每一截里都有住在杭州的一段
+    expect(problems((copy) => (stretch(copy, 't18').stopYearsOf = null))).toEqual([]);
+    // 把那一段算到密州名下：密州的各段分成两截，头一截只有它自己，里面没有住在密州的一段
+    expect(problems((copy) => (stretch(copy, 't18').stopYearsOf = 'mizhou'))).toContainEqual('落在“mizhou”这一站讲的年月里的各段分成了 2 截，其中一截（t18）里没有住在这一站的一段：每一截连着的里面，至少一段是住在这一站的');
   });
 
   it('写的先后就是走的先后：行迹走到各趟路的先后，和全程沙盘的 roads.journeys 里写的一样；场景里把两趟写反了（行迹不动），通不过，说的是哪两趟', () => {

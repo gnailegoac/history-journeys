@@ -5,14 +5,39 @@
 
 import type { LngLat } from './types';
 
-/** 一个日子知道到哪一步：日、月、季、年、某一天以前、某一天以后、没有查到。 */
-export type ItineraryPrecision = 'day' | 'month' | 'season' | 'year' | 'before' | 'after' | 'not-found';
+/**
+ * 行迹用哪一种纪日。不写的是头一种：史料用年号纪年，日子换算成儒略历，一年从正月初一起。
+ * gregorian 是公历（格里历）：史料本来就是公历的日记和书信（docs/data-spec.md“行迹·第二种纪日”）。
+ */
+export type ItineraryDating = 'gregorian';
 
 /**
- * 一个日子。text 是照史料的写法（年号纪年），不改字。year 是公元年。
- * 精确到日的（precision 是 day）写 month、day（儒略历），不写 earliest、latest；
- * 别的都不写 month、day，只写一个范围：earliest、latest（“1084-05-08”这样的儒略历日子），两头都要写。
- * earliestIs、latestIs 说这一头是怎么定的。前后两个日子的范围一模一样的，各写 sharesWindow：第几个、一共几个。
+ * 一个日子知道到哪一步：日、月、季、年、某一天以前、某一天以后、没有查到。
+ * 公历的行迹另有四种：about 某一天前后、plan 他打算的一天、between 两天之间、either 挨着的两天里的一天。
+ */
+export type ItineraryPrecision = 'day' | 'month' | 'season' | 'year' | 'before' | 'after' | 'not-found' | 'about' | 'plan' | 'between' | 'either';
+
+/** 原话说的是什么（公历的行迹）：动身、到、在那里、打算。 */
+export type ItineraryAttests = 'leaves' | 'arrives' | 'there' | 'plans';
+
+/** 同一个日子还靠着的别的记载（公历的行迹）。 */
+export interface ItineraryAlso {
+  text: string;
+  head?: string;
+  copy: string | [string, string];
+  sourceId: string;
+}
+
+/**
+ * 一个日子。text 是照史料的写法，不改字。year 是公元年。
+ * 精确到日的（precision 是 day）写 month、day，不写 earliest、latest；
+ * 别的都不写 month、day，只写一个范围：earliest、latest（“1084-05-08”这样的日子），两头都要写。
+ * earliestIs、latestIs 说这一头是怎么定的。
+ * 头一种纪日：text 是年号纪年，日子是儒略历；前后两个日子的范围一模一样的，各写 sharesWindow：第几个、一共几个。
+ * 公历的行迹（后面这几样只有它有，也都要有；sharesWindow 它不写）：text 是原话（照印本，一字不差；写了 notShown 的是空的），
+ * head 是原话上面最近的那一行日子，copy 是原话在哪一份存下来的抄本里（两份拼起来的写两个），copyReads 是那一份认错了的字，
+ * also 是同一个日子还靠着的别的记载，zh 是中文的日子，attests 是原话说的是什么，concluded 是原话没有说、推出来的；
+ * about、plan 也写 month、day（about 另写范围的两头，plan 只写 latest 和 latestIs）。
  */
 export interface ItineraryMoment {
   text: string;
@@ -25,15 +50,54 @@ export interface ItineraryMoment {
   earliestIs?: string;
   latestIs?: string;
   sharesWindow?: { order: number; of: number };
+  head?: string;
+  copy?: string | [string, string];
+  copyReads?: { copy: string; print: string }[];
+  notShown?: string;
+  sourceId?: string;
+  also?: ItineraryAlso[];
+  zh?: string;
+  attests?: ItineraryAttests;
+  concluded?: { says: string; from: string }[];
 }
 
-/** 出处：和一站的 sources 一样的三样，另加一句“读了什么”（读了全文、只读了引文、没有读到原文）。 */
+/**
+ * 出处：和一站的 sources 一样的三样，另加一句“读了什么”（读了全文、只读了引文、没有读到原文）。
+ * 公历的行迹另写两样：written 是这份记载哪一年、哪几年写的（“1804”“1801–1802”），lang 是原话的语言（de、fr）。
+ */
 export interface ItinerarySource {
   id: string;
   basis: 'own-words' | 'record' | 'later';
   cite: string;
   read: string;
+  written?: string;
+  lang?: string;
 }
+
+/** 存下来的一份抄本（公历的行迹）：原话是在它里面核对的。page 是这一份自己印着的出处；是某一年、某一个月的另写 year、month。 */
+export interface ItineraryCopy {
+  id: string;
+  sourceId: string;
+  page: string;
+  year?: number;
+  month?: number;
+}
+
+/**
+ * 时间轴给一位人物用的几个数（公历的行迹，可以不写）：units 是路上的一段多宽，住在一站的一段最窄多宽、每“年数的平方根”多宽，
+ * 别的一段最窄多宽、每“年数的平方根”多宽；runMin 是一截连着的年月最窄多宽；pace 是播放时每秒走几个单位；
+ * steps 是“上一段”“下一段”是不是一直在；band 是两次住在站里之间的各段是不是连成浅色的一条。
+ */
+export interface ItinerarySizes {
+  units: number[];
+  runMin: number;
+  pace: number;
+  steps: boolean;
+  band: boolean;
+}
+
+/** 一位人物自己的“图例”里的句子（公历的行迹，可以不写）：一个名字一句。 */
+export type ItineraryLegend = Partial<Record<'figure' | 'scale' | 'narrow' | 'even' | 'names' | 'moves' | 'ages' | 'camera' | 'discs', string>>;
 
 /** 农历年的一行：公元年（这个农历年大半落在的那一年）、年名、正月初一是公元哪一天（出生的那一年写 null）、这一年虚岁几岁。 */
 export interface ItineraryYear {
@@ -96,9 +160,12 @@ interface ItineraryStretchBase {
   label: string;
   /** 时间轴第二行的一句话，手写，最多三十二个字。 */
   says: string;
-  /** says 里用到的每一个日子：是哪一个日子（start、end，或者“wp:”加路上一处的名字）的写法缩短来的。照句子里的先后列，也就是照日子的先后。 */
+  /**
+   * says 里用到的每一个日子：是哪一个日子（start、end，或者“wp:”加路上一处的名字）的写法缩短来的。照句子里的先后列，也就是照日子的先后。
+   * 公历的行迹里 of 还可以是 span：句子里说的“住了多久”。
+   */
   saysDates: { of: string; text: string }[];
-  /** 路上的各处（路，和“别的”里在路上的一段）。 */
+  /** 路上的各处（路，和“别的”里在路上的一段）。公历的行迹里住下来的一段不写。 */
   waypoints?: ItineraryWaypoint[];
 }
 
@@ -120,7 +187,14 @@ export interface ItineraryEndWords {
 export interface Itinerary {
   /** 给写数据的人看的说明，程序不读。 */
   about: Record<string, unknown>;
+  /** 哪一种纪日；不写是头一种（年号纪年、儒略历）。下面三样只有公历的行迹有。 */
+  dating?: ItineraryDating;
+  sizes?: ItinerarySizes;
+  legend?: ItineraryLegend;
+  /** 存下来的抄本，一份一行（公历的行迹）。 */
+  copies?: ItineraryCopy[];
   sources: ItinerarySource[];
+  /** 农历年的表。公历的行迹写 []：它的年月的表是工具算的。 */
   years: ItineraryYear[];
   stretches: ItineraryStretch[];
   /** 时间轴最前、最后一个位置上的两行字。 */
@@ -152,6 +226,11 @@ export interface ItineraryBarStretch {
   group?: string;
   /** 小像站在全程沙盘的哪个地名点上（stop，和站在有名字的地方的 quiet）。 */
   place?: string;
+  /**
+   * 那个地名点的名字。只有全程沙盘写了 roads.stopShows: "stop-years"、这个地名点又不是这一段所在那一截年月的那一站的才写：
+   * 眼前的画面里没有它的题签的时候，立在小像旁边。
+   */
+  name?: string;
   /** 小像站在一条线上、沙盘平时没有立名字的一处（另一种 quiet）：那条线的 id，这个地方的经纬度，它的名字，有今名的再加今名。 */
   spot?: [string, LngLat, string, string?];
   /** 这一段走的路，照走的先后，倒着走的前面一个减号（road）。 */
@@ -165,11 +244,18 @@ export interface ItineraryBarStretch {
 }
 
 export interface ItineraryBar {
-  /** 第 0 天：他出生的那一天，公元（儒略历）。 */
+  /** 第 0 天：他出生的那一天，公元（头一种纪日是儒略历，公历的行迹是公历）。 */
   day0: string;
   /** 这位人物的名字（figure.json 的 name）。 */
   name: string;
-  /** 农历年：公元年、年名、正月初一是第几天、虚岁；头一行是出生的那一年，第三个数是 null。 */
+  /** 手写的那一份写了的才有，原样抄来：哪一种纪日，时间轴给这位人物用的几个数，他自己的“图例”里的句子。 */
+  dating?: ItineraryDating;
+  sizes?: ItinerarySizes;
+  legend?: ItineraryLegend;
+  /**
+   * 农历年：公元年、年名、正月初一是第几天、虚岁；头一行是出生的那一年，第三个数是 null。
+   * 公历的行迹：一行是从一个 1 月 1 日或者一个生日起的一截年月——公元年、""、这一截从第几天起、周岁；头一行从第 0 天起。
+   */
   years: [number, string, number | null, number][];
   first: { label: string; says: string };
   last: { label: string; says: string };

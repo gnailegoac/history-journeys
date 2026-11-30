@@ -18,7 +18,7 @@ import type { Itinerary } from '../../src/domain/itinerary';
 import { ROUTE_SCENE_ID } from '../../src/domain/scene';
 import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
-import { ITINERARY_BAR_FILE, ITINERARY_FILE, checkItinerary, checkItineraryShape } from '../content/itineraryRules';
+import { ITINERARY_BAR_FILE, ITINERARY_FILE, checkItinerary, checkItineraryShape, routeFactsOf } from '../content/itineraryRules';
 import { barText, projectItinerary } from '../support/itineraryTool';
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -51,11 +51,11 @@ describe.skipIf(!MAKING)('做行迹里时间轴用的那一份（npm run itinera
       const figure = JSON.parse(readText(`${dir}/figure.json`)) as Figure;
       const route = JSON.parse(readText(`${dir}/scenes/${ROUTE_SCENE_ID}.json`)) as RouteScene;
       const shape = checkItineraryShape(data, file);
-      const found = shape.length > 0 ? shape : checkItinerary(data as Itinerary, file, figure, route);
+      const found = shape.length > 0 ? shape : checkItinerary(data as Itinerary, file, figure, route, routeFactsOf(figure));
       if (found.length > 0) {
         throw new Error(`[行迹] ${dir}/${ITINERARY_FILE} 还有 ${found.length} 处不合规格，先不做。头一处：${found[0].field}：${found[0].problem}（全部的见 npm run validate）`);
       }
-      const text = barText(projectItinerary(data as Itinerary, figure));
+      const text = barText(projectItinerary(data as Itinerary, figure, route));
       const out = `${outRoot}/${folder}/${ITINERARY_BAR_FILE}`;
       if (!trial && existsSync(at(out)) && readText(out).replace(/\r\n?/g, '\n') === text) {
         say(`[行迹] ${out} 已经是新的，什么也没写。`);

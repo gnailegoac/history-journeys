@@ -1,0 +1,525 @@
+{
+  "about": {
+    "what": "测试用的一份公历纪日的行迹：人名、地名、日记、书信、年谱都是编的，不是史实。",
+    "holds": "一站的年月分成前后两截（子城）；一个来回（去丑泉、回子城是两趟路，中间住下来的一段）；没有画路的一次挪动（子城到寅镇）；一天里走完的一趟路（到辰关）；一个打算；一个年谱定的日子；一个“或”；一句不引的原话；一句要两份抄本拼起来才全的话；一个“住了多久”。",
+    "pages": "原话核对用的那几页编出来的抄本在旁边的 pages/ 里。"
+  },
+  "dating": "gregorian",
+  "sizes": { "units": [1.25, 1.5, 3, 1, 1.25], "runMin": 11, "pace": 2.5, "steps": true, "band": true },
+  "legend": {
+    "figure": "沙盘上的小像是编出来的行人。它比真人大得多，只用来标出这一天他在哪里。",
+    "ages": "岁数是周岁，每年6月1日长一岁。"
+  },
+  "sources": [
+    { "id": "register", "basis": "record", "cite": "编出来的子城教堂的受洗簿", "read": "只读了记他出生的那一行。", "written": "1799", "lang": "de" },
+    { "id": "diary", "basis": "own-words", "cite": "编出来的行人的日记", "read": "读了路上的四个月。", "written": "1801–1802", "lang": "de" },
+    { "id": "letters", "basis": "own-words", "cite": "编出来的行人的书信", "read": "读了两年的信。", "written": "1801–1802", "lang": "de" },
+    { "id": "chronik", "basis": "later", "cite": "编出来的年谱", "read": "只读了记他回子城的那一行。", "written": "1870", "lang": "de" },
+    { "id": "obituary", "basis": "record", "cite": "编出来的讣告", "read": "读了全文；一句话在两份抄本里各有一半。", "written": "1804", "lang": "de" }
+  ],
+  "copies": [
+    { "id": "kirchenbuch-zistadt", "sourceId": "register", "page": "Kirchenbuch der Stadtkirche zu Zistadt, Taufen 1799, Bl. 12." },
+    { "id": "tb-1801-05", "sourceId": "diary", "page": "Tagebuch des Wanderers, Bd. 1, S. 40-41.", "year": 1801, "month": 5 },
+    { "id": "tb-1801-08", "sourceId": "diary", "page": "Tagebuch des Wanderers, Bd. 1, S. 52.", "year": 1801, "month": 8 },
+    { "id": "tb-1802-03", "sourceId": "diary", "page": "Tagebuch des Wanderers, Bd. 1, S. 77.", "year": 1802, "month": 3 },
+    { "id": "tb-1802-07", "sourceId": "diary", "page": "Tagebuch des Wanderers, Bd. 1, S. 90-91.", "year": 1802, "month": 7 },
+    { "id": "br-1801", "sourceId": "letters", "page": "Briefe des Wanderers, Bd. 2, S. 301-302.", "year": 1801 },
+    { "id": "br-1802", "sourceId": "letters", "page": "Briefe des Wanderers, Bd. 2, S. 410-456.", "year": 1802 },
+    { "id": "chronik-1870", "sourceId": "chronik", "page": "Chronik eines Wanderlebens. Zistadt 1870." },
+    { "id": "nachruf-a", "sourceId": "obituary", "page": "Zistädter Anzeiger, 1804, Nr. 38 (erste Abschrift)." },
+    { "id": "nachruf-b", "sourceId": "obituary", "page": "Zistädter Anzeiger, 1804, Nr. 38 (zweite Abschrift)." }
+  ],
+  "years": [],
+  "stretches": [
+    {
+      "id": "s01",
+      "kind": "stop",
+      "stop": "zi",
+      "place": "p-zi",
+      "stopYearsOf": "zi",
+      "start": {
+        "text": "Am 1. Juni 1799 wurde er zu Zistadt geboren.",
+        "copy": "kirchenbuch-zistadt",
+        "sourceId": "register",
+        "zh": "1799年6月1日",
+        "year": 1799,
+        "precision": "day",
+        "month": 6,
+        "day": 1,
+        "attests": "there"
+      },
+      "end": {
+        "text": "Früh von Zistadt abgefahren.",
+        "head": "4.",
+        "copy": "tb-1801-05",
+        "sourceId": "diary",
+        "zh": "1801年5月4日",
+        "year": 1801,
+        "precision": "day",
+        "month": 5,
+        "day": 4,
+        "attests": "leaves"
+      },
+      "sourceIds": ["register", "diary"],
+      "class": "text",
+      "unsure": "",
+      "label": "在子城",
+      "says": "1799年6月1日出生，1801年5月4日去丑泉",
+      "saysDates": [
+        { "of": "start", "text": "1799年6月1日" },
+        { "of": "end", "text": "1801年5月4日" }
+      ]
+    },
+    {
+      "id": "s02",
+      "kind": "road",
+      "journey": "j-chou-out",
+      "from": "子城",
+      "to": "丑泉",
+      "stopYearsOf": "chou",
+      "parts": [{ "name": "1801 年子城到丑泉的路", "class": "text", "ways": ["w-zi-mao", "w-mao-chou"] }],
+      "start": {
+        "text": "Früh von Zistadt abgefahren.",
+        "head": "4.",
+        "copy": "tb-1801-05",
+        "sourceId": "diary",
+        "zh": "1801年5月4日",
+        "year": 1801,
+        "precision": "day",
+        "month": 5,
+        "day": 4,
+        "attests": "leaves"
+      },
+      "end": {
+        "text": "Abends in Chouborn angekommen.",
+        "head": "6.",
+        "copy": "tb-1801-05",
+        "sourceId": "diary",
+        "zh": "1801年5月6日",
+        "year": 1801,
+        "precision": "day",
+        "month": 5,
+        "day": 6,
+        "attests": "arrives"
+      },
+      "sourceIds": ["diary"],
+      "class": "text",
+      "unsure": "到卯村的那一天照日记；那一条在存下来的一页上认不清，原话没有引。",
+      "waypoints": [
+        {
+          "name": "卯村",
+          "at": [159.8, 20.25],
+          "date": {
+            "text": "",
+            "notShown": "存下来的这一页这一条认不清，原话不引",
+            "copy": "tb-1801-05",
+            "sourceId": "diary",
+            "zh": "1801年5月5日",
+            "year": 1801,
+            "precision": "day",
+            "month": 5,
+            "day": 5,
+            "attests": "there"
+          },
+          "sourceIds": ["diary"],
+          "note": ""
+        }
+      ],
+      "label": "在去丑泉的路上",
+      "says": "匀着走的：5月4日离开子城，5日到卯村，6日到丑泉",
+      "saysDates": [
+        { "of": "start", "text": "5月4日" },
+        { "of": "wp:卯村", "text": "5日" },
+        { "of": "end", "text": "6日" }
+      ]
+    },
+    {
+      "id": "s03",
+      "kind": "stop",
+      "stop": "chou",
+      "place": "p-chou",
+      "stopYearsOf": "chou",
+      "start": {
+        "text": "Abends in Chouborn angekommen.",
+        "head": "6.",
+        "copy": "tb-1801-05",
+        "sourceId": "diary",
+        "zh": "1801年5月6日",
+        "year": 1801,
+        "precision": "day",
+        "month": 5,
+        "day": 6,
+        "attests": "arrives"
+      },
+      "end": {
+        "text": "Um 7 Uhr von Chouborn ab.",
+        "head": "20.",
+        "copy": "tb-1801-08",
+        "copyReads": [{ "copy": "Chonborn", "print": "Chouborn" }],
+        "sourceId": "diary",
+        "zh": "1801年8月20日",
+        "year": 1801,
+        "precision": "day",
+        "month": 8,
+        "day": 20,
+        "attests": "leaves"
+      },
+      "sourceIds": ["diary"],
+      "class": "text",
+      "unsure": "",
+      "label": "在丑泉",
+      "says": "5月6日到，住了三个多月，8月20日离开",
+      "saysDates": [
+        { "of": "start", "text": "5月6日" },
+        { "of": "span", "text": "三个多月" },
+        { "of": "end", "text": "8月20日" }
+      ]
+    },
+    {
+      "id": "s04",
+      "kind": "road",
+      "journey": "j-chou-back",
+      "from": "丑泉",
+      "to": "子城",
+      "stopYearsOf": "zi",
+      "parts": [{ "name": "1801 年丑泉回子城的路", "class": "schematic", "ways": ["-w-mao-chou", "-w-zi-mao"] }],
+      "start": {
+        "text": "Um 7 Uhr von Chouborn ab.",
+        "head": "20.",
+        "copy": "tb-1801-08",
+        "copyReads": [{ "copy": "Chonborn", "print": "Chouborn" }],
+        "sourceId": "diary",
+        "zh": "1801年8月20日",
+        "year": 1801,
+        "precision": "day",
+        "month": 8,
+        "day": 20,
+        "attests": "leaves"
+      },
+      "end": {
+        "text": "Heute wieder in Zistadt angekommen.",
+        "head": "Sonnabends d. 23. Aug. 1801.",
+        "copy": "br-1801",
+        "sourceId": "letters",
+        "zh": "1801年8月22日或23日",
+        "year": 1801,
+        "precision": "either",
+        "earliest": "1801-08-22",
+        "latest": "1801-08-23",
+        "earliestIs": "信头写的“星期六”是22日",
+        "latestIs": "信头写的日子是23日",
+        "attests": "arrives"
+      },
+      "sourceIds": ["diary", "letters"],
+      "class": "schematic",
+      "unsure": "到子城的日子，信头写的是“星期六，8月23日”，可那一天是星期日：只能说是这两天里的一天。",
+      "label": "从丑泉回子城的路上",
+      "says": "匀着走的：8月20日离开丑泉，22日或23日回到子城",
+      "saysDates": [
+        { "of": "start", "text": "8月20日" },
+        { "of": "end", "text": "22日或23日" }
+      ]
+    },
+    {
+      "id": "s05",
+      "kind": "stop",
+      "stop": "zi",
+      "place": "p-zi",
+      "stopYearsOf": "zi",
+      "start": {
+        "text": "Heute wieder in Zistadt angekommen.",
+        "head": "Sonnabends d. 23. Aug. 1801.",
+        "copy": "br-1801",
+        "sourceId": "letters",
+        "zh": "1801年8月22日或23日",
+        "year": 1801,
+        "precision": "either",
+        "earliest": "1801-08-22",
+        "latest": "1801-08-23",
+        "earliestIs": "信头写的“星期六”是22日",
+        "latestIs": "信头写的日子是23日",
+        "attests": "arrives"
+      },
+      "end": {
+        "text": "Nach Yindorf.",
+        "head": "10.",
+        "copy": "tb-1802-03",
+        "sourceId": "diary",
+        "zh": "1802年3月10日",
+        "year": 1802,
+        "precision": "day",
+        "month": 3,
+        "day": 10,
+        "attests": "leaves"
+      },
+      "sourceIds": ["letters", "diary"],
+      "class": "text",
+      "unsure": "回到子城是这两天里的哪一天说不准：信头写的星期几和日子对不上。",
+      "label": "在子城",
+      "says": "1801年8月22日或23日回到子城，1802年3月10日去寅镇",
+      "saysDates": [
+        { "of": "start", "text": "1801年8月22日或23日" },
+        { "of": "end", "text": "1802年3月10日" }
+      ]
+    },
+    {
+      "id": "s06",
+      "kind": "elsewhere",
+      "where": "寅镇",
+      "moving": false,
+      "tablePoint": { "type": "place", "place": "p-yin" },
+      "stopYearsOf": "zi",
+      "start": {
+        "text": "Nach Yindorf.",
+        "head": "10.",
+        "copy": "tb-1802-03",
+        "sourceId": "diary",
+        "zh": "1802年3月10日",
+        "year": 1802,
+        "precision": "day",
+        "month": 3,
+        "day": 10,
+        "attests": "leaves"
+      },
+      "end": {
+        "text": "1802 April 2. Rückkehr nach Zistadt.",
+        "copy": "chronik-1870",
+        "sourceId": "chronik",
+        "also": [{ "text": "Zistadt d. 5. April 1802.", "copy": "br-1802", "sourceId": "letters" }],
+        "zh": "1802年4月2日",
+        "year": 1802,
+        "precision": "day",
+        "month": 4,
+        "day": 2,
+        "attests": "arrives"
+      },
+      "sourceIds": ["diary", "chronik", "letters"],
+      "class": "text",
+      "unsure": "回子城的日子是后来的年谱写的；他自己的信过了三天已是在子城写的。",
+      "label": "在寅镇",
+      "says": "3月10日从子城过来，4月2日回子城",
+      "saysDates": [
+        { "of": "start", "text": "3月10日" },
+        { "of": "end", "text": "4月2日" }
+      ]
+    },
+    {
+      "id": "s07",
+      "kind": "stop",
+      "stop": "zi",
+      "place": "p-zi",
+      "stopYearsOf": "zi",
+      "start": {
+        "text": "1802 April 2. Rückkehr nach Zistadt.",
+        "copy": "chronik-1870",
+        "sourceId": "chronik",
+        "also": [{ "text": "Zistadt d. 5. April 1802.", "copy": "br-1802", "sourceId": "letters" }],
+        "zh": "1802年4月2日",
+        "year": 1802,
+        "precision": "day",
+        "month": 4,
+        "day": 2,
+        "attests": "arrives"
+      },
+      "end": {
+        "text": "Um 6 Uhr von Zistadt ab.",
+        "head": "12.",
+        "copy": "tb-1802-07",
+        "sourceId": "diary",
+        "zh": "1802年7月12日",
+        "year": 1802,
+        "precision": "day",
+        "month": 7,
+        "day": 12,
+        "attests": "leaves"
+      },
+      "sourceIds": ["chronik", "letters", "diary"],
+      "class": "text",
+      "unsure": "从寅镇回来的日子是后来的年谱写的；他自己的信过了三天已是在子城写的。",
+      "label": "在子城",
+      "says": "4月2日从寅镇回来，7月12日去辰关",
+      "saysDates": [
+        { "of": "start", "text": "4月2日" },
+        { "of": "end", "text": "7月12日" }
+      ]
+    },
+    {
+      "id": "s08",
+      "kind": "road",
+      "journey": "j-chen-out",
+      "from": "子城",
+      "to": "辰关",
+      "stopYearsOf": "zi",
+      "parts": [{ "name": "1802 年子城到辰关的路", "class": "text", "ways": ["w-zi-chen"] }],
+      "start": {
+        "text": "Um 6 Uhr von Zistadt ab.",
+        "head": "12.",
+        "copy": "tb-1802-07",
+        "sourceId": "diary",
+        "zh": "1802年7月12日",
+        "year": 1802,
+        "precision": "day",
+        "month": 7,
+        "day": 12,
+        "attests": "leaves"
+      },
+      "end": {
+        "text": "Abends in Chenpass.",
+        "head": "12.",
+        "copy": "tb-1802-07",
+        "sourceId": "diary",
+        "zh": "1802年7月12日",
+        "year": 1802,
+        "precision": "day",
+        "month": 7,
+        "day": 12,
+        "attests": "arrives"
+      },
+      "sourceIds": ["diary"],
+      "class": "text",
+      "unsure": "",
+      "label": "在去辰关的路上",
+      "says": "匀着走的：7月12日离开子城，当天到辰关",
+      "saysDates": [
+        { "of": "start", "text": "7月12日" },
+        { "of": "end", "text": "当天" }
+      ]
+    },
+    {
+      "id": "s09",
+      "kind": "elsewhere",
+      "where": "辰关",
+      "moving": false,
+      "tablePoint": { "type": "way-vertex", "way": "w-zi-chen", "at": [159.3, 21.1], "name": "辰关" },
+      "stopYearsOf": "zi",
+      "start": {
+        "text": "Abends in Chenpass.",
+        "head": "12.",
+        "copy": "tb-1802-07",
+        "sourceId": "diary",
+        "zh": "1802年7月12日",
+        "year": 1802,
+        "precision": "day",
+        "month": 7,
+        "day": 12,
+        "attests": "arrives"
+      },
+      "end": {
+        "text": "Morgen früh gehe ich von hier ab.",
+        "head": "Chenpass d. 22. Jul. 1802.",
+        "copy": "br-1802",
+        "sourceId": "letters",
+        "also": [{ "text": "Zistadt d. 26. Jul. 1802.", "copy": "br-1802", "sourceId": "letters" }],
+        "zh": "打算1802年7月23日",
+        "year": 1802,
+        "precision": "plan",
+        "month": 7,
+        "day": 23,
+        "latest": "1802-07-25",
+        "latestIs": "7月26日他已在子城写信",
+        "attests": "plans"
+      },
+      "sourceIds": ["diary", "letters"],
+      "class": "text",
+      "unsure": "离开的日子只有他头一天信里的打算（“明天一早动身”）；过了几天他已在子城写信。",
+      "label": "在辰关",
+      "says": "7月12日到，打算23日离开",
+      "saysDates": [
+        { "of": "start", "text": "7月12日" },
+        { "of": "end", "text": "打算23日" }
+      ]
+    },
+    {
+      "id": "s10",
+      "kind": "road",
+      "journey": "j-chen-back",
+      "from": "辰关",
+      "to": "子城",
+      "stopYearsOf": "zi",
+      "parts": [{ "name": "1802 年辰关回子城的路", "class": "text", "ways": ["-w-zi-chen"] }],
+      "start": {
+        "text": "Morgen früh gehe ich von hier ab.",
+        "head": "Chenpass d. 22. Jul. 1802.",
+        "copy": "br-1802",
+        "sourceId": "letters",
+        "also": [{ "text": "Zistadt d. 26. Jul. 1802.", "copy": "br-1802", "sourceId": "letters" }],
+        "zh": "打算1802年7月23日",
+        "year": 1802,
+        "precision": "plan",
+        "month": 7,
+        "day": 23,
+        "latest": "1802-07-25",
+        "latestIs": "7月26日他已在子城写信",
+        "attests": "plans"
+      },
+      "end": {
+        "text": "Zistadt d. 26. Jul. 1802.",
+        "copy": "br-1802",
+        "sourceId": "letters",
+        "zh": "1802年7月26日已在",
+        "year": 1802,
+        "precision": "before",
+        "earliest": "1802-07-23",
+        "latest": "1802-07-26",
+        "earliestIs": "他打算23日动身，最早那一天到",
+        "latestIs": "7月26日他已在子城写信",
+        "attests": "there"
+      },
+      "sourceIds": ["letters"],
+      "class": "text",
+      "unsure": "动身的日子是他的打算；到子城是哪一天没有记载，只知道后来他已在子城写信。",
+      "label": "从辰关回子城的路上",
+      "says": "匀着走的：打算7月23日离开辰关，26日已在子城",
+      "saysDates": [
+        { "of": "start", "text": "打算7月23日" },
+        { "of": "end", "text": "26日已在" }
+      ]
+    },
+    {
+      "id": "s11",
+      "kind": "stop",
+      "stop": "zi",
+      "place": "p-zi",
+      "stopYearsOf": "zi",
+      "start": {
+        "text": "Zistadt d. 26. Jul. 1802.",
+        "copy": "br-1802",
+        "sourceId": "letters",
+        "zh": "1802年7月26日已在",
+        "year": 1802,
+        "precision": "before",
+        "earliest": "1802-07-23",
+        "latest": "1802-07-26",
+        "earliestIs": "他打算23日动身，最早那一天到",
+        "latestIs": "7月26日他已在子城写信",
+        "attests": "there"
+      },
+      "end": {
+        "text": "Den 15ten September 1804, Morgens um neun Uhr, ist er zu Zistadt verschieden.",
+        "copy": ["nachruf-a", "nachruf-b"],
+        "sourceId": "obituary",
+        "zh": "1804年9月15日早上九点",
+        "year": 1804,
+        "precision": "day",
+        "month": 9,
+        "day": 15,
+        "attests": "there"
+      },
+      "sourceIds": ["letters", "obituary"],
+      "class": "text",
+      "unsure": "回到子城是哪一天没有记载，只知道那时候他已在子城写信。",
+      "label": "在子城",
+      "says": "1802年7月26日已在子城，1804年9月15日早上九点去世",
+      "saysDates": [
+        { "of": "start", "text": "1802年7月26日已在" },
+        { "of": "end", "text": "1804年9月15日早上九点" }
+      ]
+    }
+  ],
+  "first": { "label": "生在子城", "says": "拖动时间轴，看他这一生哪一年在哪里", "saysDates": [] },
+  "last": {
+    "label": "在子城去世",
+    "says": "时间轴到这里就完了：9月15日早上九点，他在子城去世，5岁",
+    "saysDates": [{ "of": "end", "text": "9月15日早上九点" }]
+  }
+}

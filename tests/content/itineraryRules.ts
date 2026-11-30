@@ -7,12 +7,18 @@
 //   十 时间轴用的那一份（checkItineraryBar）
 // 全是纯函数：输入是读进内存的行迹、人物资料和全程沙盘的场景，输出是不合规格的地方。不读磁盘，也不依赖测试框架。
 // 头尾放在哪一天、时间轴用的那一份怎么做，用的是工具的同一份（tests/support/itineraryTool.ts），这里不另写。
+//
+// 行迹有两种纪日（itinerary.json 的 dating）：不写的是头一种（年号纪年、儒略历、农历年），写 gregorian 的是公历。
+// 两种各用各的一组数和拆日子的办法（DATINGS）：头一种的那一组就是这个文件里原来的那些常数和函数，名字、数都没有动；
+// 公历的那一组和它换了查法的几句（格式、一 的排位置、三、六、八 的日子、九）在 ./itineraryGregorian.ts 里，这里的十个函数照 dating 分过去。
+// 第二、四、五、七、十句两种纪日用的是同一段，公历只多查几样。
 
 import type { Itinerary, ItineraryMoment, ItineraryStretch } from '../../src/domain/itinerary';
 import { ROUTE_SCENE_ID } from '../../src/domain/scene';
 import type { RouteScene } from '../../src/domain/scene';
 import { routeCoords } from '../../src/domain/sceneGeoRoute';
 import type { Figure, LngLat } from '../../src/domain/types';
+import { ROUTE_SPOT_CLEAR_DEFAULT_KM, routeSpotClearKm } from '../stage/support/routeFacts';
 import {
   barText,
   boundaries,
@@ -21,15 +27,39 @@ import {
   dayOfIso,
   doubtCarrier,
   earliestOf,
+  gregorianDate,
+  gregorianIso,
+  gregorianWindow,
   isoOfDay,
   latestOf,
   legPoints,
   lookOf,
   lunarYearOf,
   lunarYears,
+  placeInstants,
   projectItinerary,
 } from '../support/itineraryTool';
 import type { LunarYear } from '../support/itineraryTool';
+import {
+  FIRST_SAYS_MAX,
+  GREGORIAN_ABSENT,
+  GREGORIAN_KEPT_WORDS,
+  GREGORIAN_LABEL_MAX,
+  GREGORIAN_SAYS_MAX,
+  ageAtDeath,
+  checkGregorianShape,
+  gregorianHonesty,
+  gregorianJourneyNet,
+  gregorianPlacingProblems,
+  gregorianPrecision,
+  gregorianSaid,
+  gregorianSourceIds,
+  gregorianSources,
+  gregorianStray,
+  gregorianYears,
+  widthOf,
+} from './itineraryGregorian';
+import type { GregorianSaid } from './itineraryGregorian';
 import { checkRouteShape, isRouteLevel } from './routeRules';
 import { anything, bool, checkShape, has, list, lngLat, numberIn, oneOf, optional, readJson, strict, tagged, text, violation } from './shape';
 import type { ContentFiles, Shape, Violation } from './shape';
@@ -52,6 +82,25 @@ export const SEASON_MAX_DAYS = 120;
 export const WAYPOINT_MAX_KM = 25;
 /** 在一条线上、没有立名字的地方，离那条线最远多少公里。 */
 export const SPOT_MAX_KM = 15;
+/**
+ * 话里写的公里数：平常取整；取整以后正好是那个限度的（25.1 取成 25、2.9 取成 3，话里的两个数就对不上了）多写几位小数，
+ * 写到看得出它和限度不一样为止。
+ */
+export function kmText(km: number, limit: number): string {
+  if (Math.round(km) !== limit) return String(Math.round(km));
+  for (const digits of [1, 2, 3]) if (Number(km.toFixed(digits)) !== limit) return km.toFixed(digits);
+  return km.toFixed(3);
+}
+
+/** 前后挨着的两段都在沙盘上的，后一段起头的地方离前一段结束的地方最远多少公里（再远，中间要有一段路，或者一段“沙盘上没有他”）。 */
+export const NEIGHBOUR_MAX_KM = 25;
+/**
+ * 路上有位置的一处在这一段走的线上只找得到一回：线上离它不到 FOUND_ONCE_NEAR_KM 公里的地方，
+ * 没有哪一处沿着路离最近的那一点超过 FOUND_ONCE_ROAD_KM 公里。线上每隔 FOUND_ONCE_STEP_KM 公里取一个点来量。
+ */
+export const FOUND_ONCE_NEAR_KM = 1;
+export const FOUND_ONCE_ROAD_KM = 2;
+export const FOUND_ONCE_STEP_KM = 0.1;
 /** 在路上、到的日子又不精确到日的一段，超过多少天要写 longRoad。 */
 export const LONG_ROAD_DAYS = 93;
 /** 一个农历年有多少天：十二个月的 353、354、355 天，有闰月的 383、384、385 天。别的天数都是哪一个正月初一写错了。 */
@@ -139,8 +188,14 @@ const ITINERARY: Shape = strict({
   last: WORDS,
 });
 
-/** 行迹的格式：字段齐全、类型对、没有不认识的字段；另查两处样子表里写不出来的（可以是 null 的两个字段）。 */
+/**
+ * 行迹的格式：字段齐全、类型对、没有不认识的字段；另查两处样子表里写不出来的（可以是 null 的两个字段）。
+ * 写了 dating 的文件照公历的样子查（./itineraryGregorian.ts：dating 只能是 gregorian）；不写的照上面这张样子表查——
+ * 公历才有的字段（dating、sizes、legend、copies，出处的 written、lang，日子的 head、copy、zh、attests……，precision 的 about、plan、
+ * between、either）在这张表里一样也没有，出现了就是“不认识这个字段”。
+ */
 export function checkItineraryShape(data: unknown, file: string): Violation[] {
+  if (typeof data === 'object' && data !== null && !Array.isArray(data) && Object.hasOwn(data, 'dating')) return checkGregorianShape(data, file);
   const out = checkShape(data, ITINERARY, file);
   if (out.length > 0) return out;
   const itinerary = data as Itinerary;
@@ -159,6 +214,64 @@ export function checkItineraryShape(data: unknown, file: string): Violation[] {
 
 const bad = (file: string, field: string, problem: string): Violation => violation(ITINERARY_RULE, file, field, problem);
 const count = (written: string): number => [...written].length;
+
+// ---------------------------------------------------------------- 两种纪日，各用各的一组
+
+/** 一种纪日的那一组数和办法（规则 22 第八句用的那几样；拆日子、认日子的办法在各自的函数里）。 */
+export interface DatingRules {
+  /** 第一行的“在哪”最多几个字；落在一站讲的年月里的最多几个字。 */
+  labelMax: number;
+  labelInGroupMax: number;
+  /** 第二行的一句话最多多宽；最前一个位置的那一句最多多宽。 */
+  saysMax: number;
+  firstSaysMax: number;
+  /** 一句话有多宽：头一种纪日一个字算一个；公历的半宽的字（数字、拉丁字母）算 0.55。 */
+  width: (written: string) => number;
+  /** 路上的一句话的开头。 */
+  roadOpening: string;
+  /** 沙盘上没有他的一段，句子有没有照规矩说出来。 */
+  absent: (says: string) => boolean;
+  /** 那条规矩是什么（给报错的话用）。 */
+  absentRule: string;
+  /** 句子里缩短一个日子的写法时不许删掉的词。 */
+  keptWords: readonly string[];
+  /** 一句话里像日子的字眼（eras 是 years 表里有的年号；公历的不用）。 */
+  stray: (written: string, eras: readonly string[]) => string[];
+}
+
+/** 行迹用的是哪一种纪日：不写 dating 的是 lunar。 */
+export const datingOf = (itinerary: Pick<Itinerary, 'dating'>): 'lunar' | 'gregorian' => (itinerary.dating === 'gregorian' ? 'gregorian' : 'lunar');
+
+/**
+ * 两种纪日的那一组。lunar 的每一样就是这个文件里原来的常数和函数（LABEL_MAX、SAYS_MAX、ROAD_OPENING、ABSENT、KEPT_WORDS、strayDates……），
+ * 只是放进了表里，名字和数都没有动；最前一个位置的那一句最多二十二个字是两种纪日都有的。gregorian 的在 ./itineraryGregorian.ts 里。
+ */
+export const DATINGS: Readonly<Record<'lunar' | 'gregorian', DatingRules>> = {
+  lunar: {
+    labelMax: LABEL_MAX,
+    labelInGroupMax: LABEL_IN_GROUP_MAX,
+    saysMax: SAYS_MAX,
+    firstSaysMax: FIRST_SAYS_MAX,
+    width: count,
+    roadOpening: ROAD_OPENING,
+    absent: (says) => ABSENT.test(says.slice(0, ABSENT_WITHIN)),
+    absentRule: '第二行头一个半句里要说“沙盘上没有他”',
+    keptWords: KEPT_WORDS,
+    stray: (written, eras) => strayDates(written, eras),
+  },
+  gregorian: {
+    labelMax: GREGORIAN_LABEL_MAX,
+    labelInGroupMax: GREGORIAN_LABEL_MAX,
+    saysMax: GREGORIAN_SAYS_MAX,
+    firstSaysMax: FIRST_SAYS_MAX,
+    width: widthOf,
+    roadOpening: ROAD_OPENING,
+    absent: (says) => says.startsWith(GREGORIAN_ABSENT),
+    absentRule: `第二行要以“${GREGORIAN_ABSENT}”开头`,
+    keptWords: GREGORIAN_KEPT_WORDS,
+    stray: (written) => gregorianStray(written),
+  },
+};
 /** 两样东西是不是一字不差（字段的先后不算）。 */
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -275,6 +388,7 @@ function moments(itinerary: Itinerary): { field: string; moment: ItineraryMoment
  * 不精确到日的日子，最早、最晚哪一天两头都写了，最早不晚于最晚（只写一头不行：程序从不拿前后的日子替它补）；
  * 一个比一个晚（最早的一天、最晚的一天都不往回走）；范围一模一样的前后两个日子各写了 sharesWindow，先后连着数、总数一样；
  * 照 itineraryTool.ts 的四步放到时间轴上，一个比一个靠后；一个范围里最多一个正月初一，共用的范围里没有。
+ * 公历的行迹：前两样（id、一段接一段，头尾两天）一样；后面换成照 placeInstants 排位置（./itineraryGregorian.ts 的 gregorianPlacingProblems）。
  */
 export function checkItineraryChain(itinerary: Itinerary, file: string, figure: Pick<Figure, 'years'>): Violation[] {
   const out: Violation[] = [];
@@ -301,6 +415,9 @@ export function checkItineraryChain(itinerary: Itinerary, file: string, figure: 
     if (chain[i].precision !== 'day') out.push(bad(file, field(i), `${what}，精确到日；现在的精度是 ${chain[i].precision}`));
     else if (year !== undefined && chain[i].year !== year) out.push(bad(file, field(i), `${what}：figure.json 的 years 写的是 ${year} 年，这里是 ${chain[i].year} 年`));
   }
+
+  // 公历的行迹：范围写得对不对归第三句（那里对着 zh 的写法查）；这里只管排位置——照工具的 placeInstants 排，排不下的报
+  if (datingOf(itinerary) === 'gregorian') return [...out, ...gregorianPlacingProblems(itinerary, file)];
 
   const lo = chain.map(earliestOf);
   const hi = chain.map(latestOf);
@@ -347,9 +464,13 @@ export function checkItineraryChain(itinerary: Itinerary, file: string, figure: 
  * 它离哪一个立了题签的地名点都超过 15 公里：不然小像旁边立出来的名字就同原来的题签重了，一个地方两个名字）；
  * edge-strip 的 strip 是指着远处的一条题签，on-ways 写的路都找得到；saysDates 的 of 是 start、end，或者这一段路上有日子的一处（“wp:名字”）；
  * first 的 saysDates 只能指 start（头一段的），last 的只能指 end（最后一段的）。
+ * “离哪一个立了题签的地名点都超过 15 公里”的那个数是这座沙盘自己的（clearKm）：没有另写的是 15，另写的记在
+ * tests/stage/support/routeFacts.ts 的 ROUTE_SPOT_CLEAR_KM 里（validateItinerary 照“人物/route”去取）。
+ * 公历的行迹另有两样：saysDates 的 of 还可以是 span（“住了多久”）；一个日子的 sourceId 在这一段（路上一处的日子：这一处）的 sourceIds 里。
  */
-export function checkItineraryIds(itinerary: Itinerary, file: string, figure: Pick<Figure, 'stops'>, route: RouteScene): Violation[] {
+export function checkItineraryIds(itinerary: Itinerary, file: string, figure: Pick<Figure, 'stops'>, route: RouteScene, clearKm: number = ROUTE_SPOT_CLEAR_DEFAULT_KM): Violation[] {
   const out: Violation[] = [];
+  const gregorian = datingOf(itinerary) === 'gregorian';
   const stops = figure.stops.map((stop) => stop.id);
   const place = (id: string) => route.places.find((item) => item.id === id);
   const coords = routeCoords(route.frame);
@@ -398,10 +519,10 @@ export function checkItineraryIds(itinerary: Itinerary, file: string, figure: Pi
         const beside = route.places
           .filter((item) => route.strips.some((strip) => strip.of === item.id))
           .map((item) => ({ item, km: (Math.hypot(coords.toLocal(item.at)[0] - coords.toLocal(point.at)[0], coords.toLocal(item.at)[1] - coords.toLocal(point.at)[1]) * route.frame.scale) / 1000 }))
-          .find(({ km }) => km <= SPOT_MAX_KM);
+          .find(({ km }) => km <= clearKm);
         if (standing) out.push(bad(file, `${field}.type`, `全程沙盘上已经立了“${town}”的题签（${standing.id}）：${what}就不是“线上没有立名字的地方”了。tablePoint 改成 place（是一站的点就写 stop-point）：不然他站到那里，旁边又立出一条“${town}”，一个名字立了两回`));
         else if (akin) out.push(bad(file, `${field}.type`, `全程沙盘上立着题签“${akin.text}”${akin.modern ? `（今名“${akin.modern}”）` : ''}（${akin.id}），和“${town}”是一个名字套着另一个：小像站在那条题签旁边，旁边又立出“${town}”，一个地方成了两个名字。tablePoint 改成 place（是一站的点就写 stop-point）`));
-        else if (beside) out.push(bad(file, `${field}.at`, `${what}的位置离立了题签的地名点“${beside.item.name}”只有 ${Math.round(beside.km)} 公里（不超过 ${SPOT_MAX_KM} 公里的都算在它旁边）：小像站在那条题签旁边，旁边又立出“${town}”，一个地方成了两个名字。tablePoint 改成 place（是一站的点就写 stop-point）`));
+        else if (beside) out.push(bad(file, `${field}.at`, `${what}的位置离立了题签的地名点“${beside.item.name}”只有 ${kmText(beside.km, clearKm)} 公里（不超过 ${clearKm} 公里的都算在它旁边）：小像站在那条题签旁边，旁边又立出“${town}”，一个地方成了两个名字。tablePoint 改成 place（是一站的点就写 stop-point）`));
       }
       if (point.type === 'edge-strip') {
         const strip = route.strips.find((item) => item.id === point.strip);
@@ -415,9 +536,11 @@ export function checkItineraryIds(itinerary: Itinerary, file: string, figure: Pi
       }
     }
     stretch.saysDates.forEach((entry, j) => {
-      if (momentOf(stretch, entry.of) === null) out.push(bad(file, `${at(i)}.saysDates[${j}].of`, `${what}的 saysDates 指的“${entry.of}”找不到：只能是 start、end，或者这一段路上有日子的一处（wp:名字）`));
+      if (gregorian && entry.of === 'span') return; // “住了多久”：第八句查它是不是真的
+      if (momentOf(stretch, entry.of) === null) out.push(bad(file, `${at(i)}.saysDates[${j}].of`, `${what}的 saysDates 指的“${entry.of}”找不到：只能是 start、end，或者这一段路上有日子的一处（wp:名字）${gregorian ? '，或者 span（住了多久）' : ''}`));
     });
   });
+  if (gregorian) out.push(...gregorianSourceIds(itinerary, file));
   itinerary.first.saysDates.forEach((entry, j) => {
     if (entry.of !== 'start') out.push(bad(file, `first.saysDates[${j}].of`, `最前一个位置的 saysDates 只能指 start（头一段开始的那个日子），现在是“${entry.of}”`));
   });
@@ -465,8 +588,10 @@ function lineDistance(p: [number, number], line: [number, number][]): { distance
  * 写法自己已经说到哪一天的，精度就该是 day；写法末一个字是“春夏秋冬”的（只说到季节），精度只能是 season、before、after；
  * “月”的范围不超过 60 天，“季”的不超过 120 天；
  * year 是最早那一天的公元年；精度是“没有查到”的，text 里写着“没有查到”。链上的日子和路上各处的日子都查。
+ * 公历的行迹整句换成另一种查法（./itineraryGregorian.ts 的 gregorianPrecision）：text 是原话，要查的是 zh。
  */
 export function checkItineraryPrecision(itinerary: Itinerary, file: string): Violation[] {
+  if (datingOf(itinerary) === 'gregorian') return gregorianPrecision(itinerary, file);
   const out: Violation[] = [];
   for (const { field, moment } of moments(itinerary)) {
     const what = `“${moment.text}”`;
@@ -509,9 +634,10 @@ export function checkItineraryPrecision(itinerary: Itinerary, file: string): Vio
 
 /**
  * 规则 22 四 出处：sources 里 id 不重复，cite、read 都写了；每一段、路上的每一处至少一个出处，写的都在 sources 里。
+ * 公历的行迹多查几样（gregorianSources）：出处的 written、lang；copies 每一行、每个日子、每条 also 的 sourceId 都在 sources 里。
  */
 export function checkItinerarySources(itinerary: Itinerary, file: string): Violation[] {
-  const out: Violation[] = [];
+  const out: Violation[] = datingOf(itinerary) === 'gregorian' ? gregorianSources(itinerary, file) : [];
   const ids = itinerary.sources.map((source) => source.id);
   itinerary.sources.forEach((source, i) => {
     if (ids.indexOf(source.id) < i) out.push(bad(file, `sources[${i}].id`, `出处的 id“${source.id}”重复了`));
@@ -539,22 +665,66 @@ export function checkItinerarySources(itinerary: Itinerary, file: string): Viola
  * 全程沙盘里的每一趟都有人走，行迹走到各趟的先后和全程沙盘里写的先后一样（写的先后就是走的先后）；路上有位置的各处离这一段走的线不超过 25 公里，先后和走的方向一样；
  * 只有精确到日、又有位置的地方把路切成一程一程，它们的日子落在这一段的头尾之间，一个不比一个早；
  * 路上各处的日子，不早于这一段最早可能开始的那一天，不晚于最晚可能结束的那一天。
+ * 两种纪日都另查三样：一段路里，同一截路不写两次（正着、倒着都算）；前后挨着的两段都在沙盘上的，后一段起头的地方离前一段结束的地方
+ * 不超过 25 公里（再远，中间要有一段路，或者一段“沙盘上没有他”）；路上有位置的一处在这一段走的线上只找得到一回
+ *（线上离它不到 1 公里的地方，没有哪一处沿着路离最近的那一点超过 2 公里——不然小像会站到两处里错的那一处去）。
+ * stopYearsOf 是这一趟到的那一站——写了 roads.stopShows: stop-years 的沙盘上，是这一趟算在名下的那一站（查法一样）。
+ * 公历的行迹：一程一程的位置是 placeInstants 排的（第一句管），这里不另查；多一张网（gregorianJourneyNet）：
+ * 全程沙盘上每一趟路的 date 那一行里的每一个数，都在走这一趟的各段的 zh 里找得到。
  */
 export function checkItineraryRoads(itinerary: Itinerary, file: string, route: RouteScene): Violation[] {
   const out: Violation[] = [];
   const coords = routeCoords(route.frame);
-  const { numbers } = boundaryNumbers(itinerary);
+  const gregorian = datingOf(itinerary) === 'gregorian';
+  const numbers = gregorian ? placeInstants(itinerary).numbers : boundaryNumbers(itinerary).numbers;
+  const lowOf = (moment: ItineraryMoment): number | null => (gregorian ? gregorianWindow(moment).lo : earliestOf(moment));
+  const highOf = (moment: ItineraryMoment): number | null => (gregorian ? gregorianWindow(moment).hi : latestOf(moment));
+  const iso = gregorian ? gregorianIso : isoOfDay;
+  const said = (moment: ItineraryMoment): string => (gregorian ? (moment.zh ?? '') : moment.text);
   const walked = new Map<string, string[]>();
+  const local = (p: LngLat): [number, number] => coords.toLocal(p);
+  const km = (a: [number, number], b: [number, number]): number => (Math.hypot(a[0] - b[0], a[1] - b[1]) * route.frame.scale) / 1000;
+  /** 一段路走的线（沙盘里的米）：各截路照先后接起来，倒着走的倒过来。 */
+  const chainOf = (stretch: ItineraryStretch): [number, number][] => {
+    const chain: [number, number][] = [];
+    if (stretch.kind !== 'road') return chain;
+    for (const written of stretch.parts.flatMap((part) => part.ways)) {
+      const ref = wayRef(written);
+      const line = route.roads.ways.find((item) => item.id === ref.id)?.line.map((p: LngLat) => local(p)) ?? [];
+      chain.push(...(ref.reversed ? [...line].reverse() : line));
+    }
+    return chain;
+  };
+  /** 一段在沙盘上从哪里起、到哪里止（沙盘里的米）；沙盘上没有他的一段、位置找不到的是 null。 */
+  const endsOf = (stretch: ItineraryStretch): [[number, number], [number, number]] | null => {
+    const placeAt = (id: string): [[number, number], [number, number]] | null => {
+      const found = route.places.find((item) => item.id === id);
+      return found ? [local(found.at), local(found.at)] : null;
+    };
+    if (stretch.kind === 'stop') return placeAt(stretch.place);
+    if (stretch.kind === 'road') {
+      const chain = chainOf(stretch);
+      return chain.length < 2 ? null : [chain[0], chain[chain.length - 1]];
+    }
+    const point = stretch.tablePoint;
+    if (point.type === 'stop-point' || point.type === 'place') return placeAt(point.place);
+    return point.type === 'way-vertex' ? [local(point.at), local(point.at)] : null;
+  };
 
   itinerary.stretches.forEach((stretch, i) => {
     const what = `“${stretch.id}”`;
+    // 前后挨着的两段都在沙盘上的：后一段起头的地方离前一段结束的地方不远
+    const [before, here] = [i > 0 ? endsOf(itinerary.stretches[i - 1]) : null, endsOf(stretch)];
+    if (before && here && km(before[1], here[0]) > NEIGHBOUR_MAX_KM) {
+      out.push(bad(file, at(i), `${what}起头的地方离上一段“${itinerary.stretches[i - 1].id}”结束的地方有 ${kmText(km(before[1], here[0]), NEIGHBOUR_MAX_KM)} 公里，不能超过 ${NEIGHBOUR_MAX_KM} 公里：再远，中间要有一段路，或者一段“沙盘上没有他”（不然小像一下子跳到那边去）`));
+    }
     // 路上各处的日子在这一段里
-    const [from, until] = [earliestOf(stretch.start), latestOf(stretch.end)];
+    const [from, until] = [lowOf(stretch.start), highOf(stretch.end)];
     stretch.waypoints?.forEach((point, j) => {
       if (!point.date) return;
-      const [a, b] = [earliestOf(point.date), latestOf(point.date)];
+      const [a, b] = [lowOf(point.date), highOf(point.date)];
       if (a === null || b === null || from === null || until === null) return;
-      if (a < from || b > until) out.push(bad(file, `${at(i)}.waypoints[${j}].date`, `${what}路上的“${point.name}”（${point.date.text}）不在这一段的日子里（${isoOfDay(from)} 到 ${isoOfDay(until)}）`));
+      if (a < from || b > until) out.push(bad(file, `${at(i)}.waypoints[${j}].date`, `${what}路上的“${point.name}”（${said(point.date)}）不在这一段的日子里（${iso(from)} 到 ${iso(until)}）`));
     });
     if (stretch.kind !== 'road') return;
 
@@ -582,24 +752,49 @@ export function checkItineraryRoads(itinerary: Itinerary, file: string, route: R
     });
     walked.set(stretch.journey, [...(walked.get(stretch.journey) ?? []), ...stretch.parts.flatMap((part) => part.ways)]);
 
+    // 一段路里，同一截路不写两次（正着、倒着都算）
+    const seen = new Set<string>();
+    stretch.parts.forEach((part, j) => {
+      for (const written of part.ways) {
+        const { id } = wayRef(written);
+        if (seen.has(id)) out.push(bad(file, `${at(i)}.parts[${j}].ways`, `${what}这一段里，“${id}”这一截路写了两次（正着、倒着都算）：走过去又走回来的一趟，在最远的地方拆成两段`));
+        seen.add(id);
+      }
+    });
+
     // 路上有位置的各处：离线不远，先后对
-    const chain: [number, number][] = [];
-    for (const written of stretch.parts.flatMap((part) => part.ways)) {
-      const ref = wayRef(written);
-      const line = route.roads.ways.find((item) => item.id === ref.id)?.line.map((p: LngLat) => coords.toLocal(p)) ?? [];
-      chain.push(...(ref.reversed ? [...line].reverse() : line));
-    }
+    const chain = chainOf(stretch);
     let last = -Infinity;
     stretch.waypoints?.forEach((point, j) => {
       if (!point.at || chain.length < 2) return;
       const found = lineDistance(coords.toLocal(point.at), chain);
-      const km = (found.distance * route.frame.scale) / 1000;
-      if (km > WAYPOINT_MAX_KM) out.push(bad(file, `${at(i)}.waypoints[${j}].at`, `${what}路上的“${point.name}”离这一段走的线有 ${Math.round(km)} 公里，不能超过 ${WAYPOINT_MAX_KM} 公里`));
+      const far = (found.distance * route.frame.scale) / 1000;
+      if (far > WAYPOINT_MAX_KM) out.push(bad(file, `${at(i)}.waypoints[${j}].at`, `${what}路上的“${point.name}”离这一段走的线有 ${Math.round(far)} 公里，不能超过 ${WAYPOINT_MAX_KM} 公里`));
       else if (found.along < last - 1e-6) out.push(bad(file, `${at(i)}.waypoints[${j}].at`, `${what}路上的“${point.name}”排在前一处的后面，在线上却比它靠前：路上各处照走的先后写`));
       last = Math.max(last, found.along);
     });
 
-    // 一程一程：只在精确到日、又有位置的地方切
+    // 路上有位置的一处，在这一段走的线上只找得到一回
+    const samples = chainSamples(chain, route.frame.scale);
+    stretch.waypoints?.forEach((point, j) => {
+      if (!point.at || samples.length === 0) return;
+      const p = local(point.at);
+      let best = Infinity;
+      let nearest = 0;
+      const near: number[] = [];
+      for (const sample of samples) {
+        const d = km(sample.at, p);
+        if (d < best) [best, nearest] = [d, sample.along];
+        if (d <= FOUND_ONCE_NEAR_KM) near.push(sample.along);
+      }
+      const again = near.filter((along) => Math.abs(along - nearest) > FOUND_ONCE_ROAD_KM);
+      if (again.length > 0) {
+        out.push(bad(file, `${at(i)}.waypoints[${j}].at`, `${what}路上的“${point.name}”在这一段走的线上找得到两回：线又一次走到离它不到 ${FOUND_ONCE_NEAR_KM} 公里的地方，沿着路隔着 ${Math.round(Math.max(...again.map((along) => Math.abs(along - nearest))))} 公里。小像会站到两处里错的那一处去：把这一段在那里拆开，或者挪开这一处的位置`));
+      }
+    });
+
+    // 一程一程：只在精确到日、又有位置的地方切（公历的行迹：位置是 placeInstants 排的，排不下的第一句报）
+    if (gregorian) return;
     let previous = numbers[i];
     for (const point of legPoints(stretch)) {
       const day = earliestOf(point.date);
@@ -627,6 +822,25 @@ export function checkItineraryRoads(itinerary: Itinerary, file: string, route: R
     if (!mine) out.push(bad(file, 'stretches', `全程沙盘上的第 ${i + 1} 趟路“${journey.id}”（${journey.name}）行迹里没有人走：画出来的每一趟都要有一段`));
     else if (mine.join(' ') !== whole) out.push(bad(file, 'stretches', `“${journey.id}”（${journey.name}）这一趟各段接起来走的路（${mine.join(' ')}）和场景里的（${whole}）不一样：一截不能多、不能少，先后要一样`));
   }
+  if (gregorian) out.push(...gregorianJourneyNet(itinerary, file, route));
+  return out;
+}
+
+/** 一条线（沙盘里的米）上每隔一百米取一个点：在哪，和它是从头量起的第几公里。 */
+function chainSamples(chain: [number, number][], scale: number): { at: [number, number]; along: number }[] {
+  const out: { at: [number, number]; along: number }[] = [];
+  let walked = 0;
+  for (let i = 1; i < chain.length; i++) {
+    const [ax, az] = chain[i - 1];
+    const [bx, bz] = chain[i];
+    const length = (Math.hypot(bx - ax, bz - az) * scale) / 1000;
+    const steps = Math.max(1, Math.ceil(length / FOUND_ONCE_STEP_KM));
+    for (let s = i === 1 ? 0 : 1; s <= steps; s++) {
+      const t = s / steps;
+      out.push({ at: [ax + (bx - ax) * t, az + (bz - az) * t], along: walked + length * t });
+    }
+    walked += length;
+  }
   return out;
 }
 
@@ -641,8 +855,14 @@ export function checkItineraryRoads(itinerary: Itinerary, file: string, route: R
  * 列得对不对由第十句守着（仓库里的那一份要和工具做出来的一字不差）。另查两样：一段在时间轴上不比它的范围容得下的更长；
  * 在路上的一段，到的日子不精确到日、在时间轴上又超过 93 天的，要写 longRoad（史料怎么说它走了这么久）。
  * numbers 是每个日子放在时间轴上的哪一天；不给就照 itineraryTool.ts 的四步算。
+ * 公历的行迹：同样的两样比较对着年月的表做（gregorianHonesty）；没有 plainMonths，也不查 longRoad。
  */
-export function checkItineraryHonesty(itinerary: Itinerary, file: string, numbers: number[] = boundaryNumbers(itinerary).numbers): Violation[] {
+export function checkItineraryHonesty(itinerary: Itinerary, file: string, numbers?: number[]): Violation[] {
+  if (datingOf(itinerary) === 'gregorian') return gregorianHonesty(itinerary, file);
+  return lunarHonesty(itinerary, file, numbers ?? boundaryNumbers(itinerary).numbers);
+}
+
+function lunarHonesty(itinerary: Itinerary, file: string, numbers: number[]): Violation[] {
   const out: Violation[] = [];
   const years = lunarYears(itinerary);
   itinerary.stretches.forEach((stretch, i) => {
@@ -672,14 +892,17 @@ export function checkItineraryHonesty(itinerary: Itinerary, file: string, number
 // ---------------------------------------------------------------- 七 站
 
 /**
- * 规则 22 七 站：figure.json 里的每一站，落在它讲的年月里的各段（stopYearsOf 写着它的）连在一起，里面至少一段是住在这一站的；
- * 住在这一站的各段在时间轴上碰到的农历年，都在这一站已发布的年份（figure.json 的 years）里面。
+ * 规则 22 七 站：figure.json 里的每一站都有住下来的一段；落在它讲的年月里的各段（stopYearsOf 写着它的）可以分成几截
+ *（一站的年月分成前后两段讲的：去了别处，又回来），每一截连着的里面，至少一段是住在这一站的；
+ * 住在这一站的各段在时间轴上碰到的农历年（公历的行迹：公历年），都在这一站已发布的年份（figure.json 的 years）里面。
  * 到这一站去的路可以从前一年走起；住到正月初一那天离开的，算在旧的一年里。
  */
 export function checkItineraryStops(itinerary: Itinerary, file: string, figure: Pick<Figure, 'stops'>): Violation[] {
   const out: Violation[] = [];
-  const years = lunarYears(itinerary);
-  const { numbers } = boundaryNumbers(itinerary);
+  const gregorian = datingOf(itinerary) === 'gregorian';
+  const years = gregorian ? [] : lunarYears(itinerary);
+  const numbers = gregorian ? placeInstants(itinerary).numbers : boundaryNumbers(itinerary).numbers;
+  const yearAt = (n: number): number | undefined => (gregorian ? gregorianDate(n)[0] : lunarYearOf(years, n)?.year);
   for (const stop of figure.stops) {
     const group = itinerary.stretches.flatMap((stretch, i) => (stretch.stopYearsOf === stop.id ? [i] : []));
     const stays = itinerary.stretches.flatMap((stretch, i) => (stretch.kind === 'stop' && stretch.stop === stop.id ? [i] : []));
@@ -687,14 +910,25 @@ export function checkItineraryStops(itinerary: Itinerary, file: string, figure: 
       out.push(bad(file, 'stretches', `“${stop.id}”（${stop.shortTitle}）这一站在行迹里没有住下来的一段`));
       continue;
     }
-    if (group.some((index, n) => n > 0 && index !== group[n - 1] + 1)) out.push(bad(file, 'stretches', `落在“${stop.id}”这一站讲的年月里的各段（${group.map((index) => itinerary.stretches[index].id).join('、')}）没有连在一起`));
+    // 一截一截：连着的各段算一截
+    const runs: number[][] = [];
+    for (const index of group) {
+      const run = runs[runs.length - 1];
+      if (run && run[run.length - 1] === index - 1) run.push(index);
+      else runs.push([index]);
+    }
+    for (const run of runs) {
+      if (run.some((index) => stays.includes(index))) continue;
+      const ids = run.map((index) => itinerary.stretches[index].id);
+      out.push(bad(file, 'stretches', `落在“${stop.id}”这一站讲的年月里的各段分成了 ${runs.length} 截，其中一截（${ids.length > 1 ? `${ids[0]} 到 ${ids[ids.length - 1]}` : ids[0]}）里没有住在这一站的一段：每一截连着的里面，至少一段是住在这一站的`));
+    }
     const [from, to = from] = (stop.years.match(/\d{4}/g) ?? []).map(Number);
     if (from === undefined) continue;
     for (const i of stays) {
       const [a, b] = [numbers[i], numbers[i + 1]];
       if (Number.isNaN(a) || Number.isNaN(b)) continue;
-      const first = lunarYearOf(years, a)?.year;
-      const last = lunarYearOf(years, b - 0.001)?.year;
+      const first = yearAt(a);
+      const last = yearAt(b - 0.001);
       if (first === undefined || last === undefined) continue;
       if (first < from || last > to) out.push(bad(file, at(i), `“${itinerary.stretches[i].id}”住在“${stop.shortTitle}”是 ${first} 到 ${last} 年，这一站发布的年份是 ${stop.years}：时间轴上这一站的年月不能伸到它外面`));
     }
@@ -804,7 +1038,7 @@ function checkSaidDates(says: string, dates: SaidDate[], file: string, field: st
     const where = `${field}.saysDates[${j}]`;
     if (entry.rank <= lastRank) out.push(bad(file, `${where}.of`, `${what}的 saysDates 要照日子的先后列（先 start，再路上各处，最后 end），同一个日子不列两次：“${entry.of}”排在了后面`));
     lastRank = Math.max(lastRank, entry.rank);
-    if (!isShortening(entry.text, entry.full)) out.push(bad(file, `${where}.text`, `“${entry.text}”不是照史料的写法“${entry.full}”缩短来的：只许整截地删（“二十八日”不能删成“八日”，“十二月”不能删成“二月”），不许添字、换字，“${KEPT_WORDS.join('、')}”不许删`));
+    if (!isShortening(entry.text, entry.full)) out.push(bad(file, `${where}.text`, `“${entry.text}”不是照史料的写法“${entry.full}”缩短来的：只许整截地删（“二十八日”不能删成“八日”，“十二月”不能删成“二月”），不许添字、换字，“${DATINGS.lunar.keptWords.join('、')}”不许删`));
     else {
       // 删掉了年份、月份的：读的人会拿前面的补上，补上的要正是史料写的那一个
       const [short, full] = [saidParts(entry.text), saidParts(entry.full)];
@@ -870,18 +1104,27 @@ const eraOf = (yearName: string): string | undefined => YEAR_NAME.exec(yearName)
  */
 export function checkItineraryWords(itinerary: Itinerary, file: string, route: Pick<RouteScene, 'places'>): Violation[] {
   const out: Violation[] = [];
-  const eras = erasOf(itinerary);
-  const lengths = (label: string, says: string, field: string, what: string, labelMax: number): void => {
+  const rules = DATINGS[datingOf(itinerary)];
+  const gregorian = datingOf(itinerary) === 'gregorian';
+  const eras = gregorian ? [] : erasOf(itinerary);
+  const lengths = (label: string, says: string, field: string, what: string, labelMax: number, saysMax: number = rules.saysMax, why = '最窄的沙盘栏上一行要放得下'): void => {
     if (label.trim() === '') out.push(bad(file, `${field}.label`, `${what}没有写第一行的“在哪”`));
-    else if (count(label) > labelMax) out.push(bad(file, `${field}.label`, `${what}的“${label}”有 ${count(label)} 个字，最多 ${labelMax} 个${labelMax === LABEL_IN_GROUP_MAX ? '（落在一站讲的年月里，第一行右边还有进这一站的入口）' : ''}`));
+    else if (count(label) > labelMax) out.push(bad(file, `${field}.label`, `${what}的“${label}”有 ${count(label)} 个字，最多 ${labelMax} 个${labelMax === rules.labelInGroupMax && rules.labelInGroupMax < rules.labelMax ? '（落在一站讲的年月里，第一行右边还有进这一站的入口）' : ''}`));
     if (/[“”‘’]/.test(label)) out.push(bad(file, `${field}.label`, `${what}的“在哪”里不要有弯引号`));
-    const dated = strayDates(label, eras);
-    if (dated.length > 0) out.push(bad(file, `${field}.label`, `${what}的“在哪”里有像日子的字眼（${dated.join('、')}）：第一行的年份是程序照 years 表写的，“在哪”里不写日子`));
+    const dated = rules.stray(label, eras);
+    if (dated.length > 0) out.push(bad(file, `${field}.label`, `${what}的“在哪”里有像日子的字眼（${dated.join('、')}）：第一行的年份是程序${gregorian ? '照年月的表' : '照 years 表'}写的，“在哪”里不写日子`));
     if (says.trim() === '') out.push(bad(file, `${field}.says`, `${what}没有写第二行的那句话`));
-    else if (count(says) > SAYS_MAX) out.push(bad(file, `${field}.says`, `${what}的第二行有 ${count(says)} 个字，最多 ${SAYS_MAX} 个（最窄的沙盘栏上一行要放得下）`));
+    else if (rules.width(says) > saysMax + 1e-9) {
+      out.push(bad(file, `${field}.says`, gregorian ? `${what}的第二行有 ${Math.round(rules.width(says) * 100) / 100} 个字宽，最多 ${saysMax} 个字宽（汉字算一个，数字、拉丁字母这些半宽的算 0.55；${why}）` : `${what}的第二行有 ${count(says)} 个字，最多 ${saysMax} 个（${why}）`));
+    }
   };
-  lengths(itinerary.first.label, itinerary.first.says, 'first', '最前一个位置', LABEL_MAX);
-  lengths(itinerary.last.label, itinerary.last.says, 'last', '最后一个位置', LABEL_MAX);
+  // 最前一个位置的那一句另有一个数（两种纪日一样）：只放图片的设备上，它后面还要接半句“；图片上没有他的小像”
+  lengths(itinerary.first.label, itinerary.first.says, 'first', '最前一个位置', rules.labelMax, rules.firstSaysMax, '只放图片的设备上，这一句后面还要接半句“；图片上没有他的小像”，连起来一行要放得下');
+  lengths(itinerary.last.label, itinerary.last.says, 'last', '最后一个位置', rules.labelMax);
+  if (gregorian) {
+    const more = gregorianWords(itinerary, file, route, lengths);
+    return [...out, ...more];
+  }
 
   // 每一段开始摆出来的那一天落在哪个农历年里（第一行印着的年名）：句子里头一个日子不带年份的，读的人拿它来补
   const years = lunarYears(itinerary);
@@ -908,20 +1151,14 @@ export function checkItineraryWords(itinerary: Itinerary, file: string, route: P
 
   itinerary.stretches.forEach((stretch, i) => {
     const what = `“${stretch.id}”`;
-    lengths(stretch.label, stretch.says, at(i), what, stretch.stopYearsOf === null ? LABEL_MAX : LABEL_IN_GROUP_MAX);
+    lengths(stretch.label, stretch.says, at(i), what, stretch.stopYearsOf === null ? rules.labelMax : rules.labelInGroupMax);
 
     // 第一行的“在哪”说的就是数据里的那个地方
     const named = namedPlace(stretch, route);
     if (named && !stretch.label.includes(named)) out.push(bad(file, `${at(i)}.label`, `${what}的“${stretch.label}”里没有“${named}”：数据里这一段${stretch.kind === 'road' ? '是到那里去的路' : '他在那里'}，第一行说的要是同一个地方`));
 
     // 第二行开头的半句
-    const look = lookOf(stretch);
-    if (look === 'road' && !stretch.says.startsWith(ROAD_OPENING)) out.push(bad(file, `${at(i)}.says`, `${what}是路上的一段，第二行要以“${ROAD_OPENING}”开头：两个有日子的地方之间，小像是匀着走的，要先说这一句`));
-    if (look === 'off' && !ABSENT.test(stretch.says.slice(0, ABSENT_WITHIN))) out.push(bad(file, `${at(i)}.says`, `${what}这一段沙盘上没有他，第二行头一个半句里要说“沙盘上没有他”`));
-    if (look !== 'off' && /没有他|没有标出/.test(stretch.says)) out.push(bad(file, `${at(i)}.says`, `${what}这一段小像站在沙盘上，第二行不能说“没有他”“没有标出”`));
-    if (stretch.kind === 'elsewhere' && stretch.tablePoint.type === 'way-vertex' && NO_NAME.test(stretch.says)) {
-      out.push(bad(file, `${at(i)}.says`, `${what}站在一条线上、沙盘平时没有立名字的地方：他站到那里的时候，旁边立着这一处的名字（tablePoint 的 name），第二行不能再说“沙盘上没有立${spotTown(stretch.where)}的名字”`));
-    }
+    out.push(...sentenceOpenings(stretch, i, file, rules));
 
     // 句子里的日子
     const rank = (of: string): number => (of === 'start' ? 0 : of === 'end' ? Infinity : 1 + (stretch.waypoints ?? []).findIndex((point) => `wp:${point.name}` === of));
@@ -945,6 +1182,72 @@ export function checkItineraryWords(itinerary: Itinerary, file: string, route: P
       if (hanCount(written) < UNSURE_MIN_HAN) out.push(bad(file, field, `${what}路上的“${point.name}”的 unsure 写的是“${point.unsure}”：这不是一句话（至少 ${UNSURE_MIN_HAN} 个汉字）`));
       // note 里写着另一种说法的：unsure 要是 note 里连着的一截（只删字，不另写一句——另写的一句可以同 note 说的正相反）
       else if (doubted && !point.note.includes(written)) out.push(bad(file, field, `${what}路上的“${point.name}”的 unsure（“${point.unsure}”）不是它的 note 里的话：照 note 里的话写，只删字（要是 note 里连着的一截）`));
+    });
+  });
+  return out;
+}
+
+/**
+ * 第二行开头的半句照这一段是哪一种写（两种纪日一样的规矩，开头的话各照各的那一组）：路上的一句以“匀着走的：”开头；
+ * 沙盘上没有他的一段照规矩说出来；小像站在沙盘上的一段不说“没有他”“没有标出”；站在线上没有立名字的地方的一段不再说“沙盘上没有立某地的名字”。
+ */
+function sentenceOpenings(stretch: ItineraryStretch, i: number, file: string, rules: DatingRules): Violation[] {
+  const out: Violation[] = [];
+  const what = `“${stretch.id}”`;
+  const look = lookOf(stretch);
+  if (look === 'road' && !stretch.says.startsWith(rules.roadOpening)) out.push(bad(file, `${at(i)}.says`, `${what}是路上的一段，第二行要以“${rules.roadOpening}”开头：两个有日子的地方之间，小像是匀着走的，要先说这一句`));
+  if (look === 'off' && !rules.absent(stretch.says)) out.push(bad(file, `${at(i)}.says`, `${what}这一段沙盘上没有他，${rules.absentRule}`));
+  if (look !== 'off' && /没有他|没有标出/.test(stretch.says)) out.push(bad(file, `${at(i)}.says`, `${what}这一段小像站在沙盘上，第二行不能说“没有他”“没有标出”`));
+  if (stretch.kind === 'elsewhere' && stretch.tablePoint.type === 'way-vertex' && NO_NAME.test(stretch.says)) {
+    out.push(bad(file, `${at(i)}.says`, `${what}站在一条线上、沙盘平时没有立名字的地方：他站到那里的时候，旁边立着这一处的名字（tablePoint 的 name），第二行不能再说“沙盘上没有立${spotTown(stretch.where)}的名字”`));
+  }
+  return out;
+}
+
+/**
+ * 规则 22 八 两行字（公历的行迹；长度在 checkItineraryWords 里已经对着最前、最后一个位置查过，lengths 是它的那个函数）：
+ * label 哪里都是最多 12 个字，says 最多 32 个字宽；“在哪”里有数据里这个地方的名字；开头的半句照这一段是哪一种写
+ *（沙盘上没有他的一段以“沙盘上没有他：”开头）；句子里的日子照 gregorianSaid 查（是 zh 从前头删来的，“住了多久”是真的，没有列的日子不许有）；
+ * last 的句子里的“N岁”是他去世那一天的周岁；unsure 写了字的至少两个汉字。“说不准的要说出来”公历的归第三句（照这个日子是表里的哪一行）。
+ */
+function gregorianWords(itinerary: Itinerary, file: string, route: Pick<RouteScene, 'places'>, lengths: (label: string, says: string, field: string, what: string, labelMax: number) => void): Violation[] {
+  const out: Violation[] = [];
+  const rules = DATINGS.gregorian;
+  const { numbers } = placeInstants(itinerary);
+  const yearAt = (n: number | undefined): number | undefined => (n === undefined || Number.isNaN(n) ? undefined : gregorianDate(n)[0]);
+
+  const [head, tail] = [itinerary.stretches[0], itinerary.stretches[itinerary.stretches.length - 1]];
+  const ends: [string, string, Itinerary['first'], ItineraryStretch | undefined, 'start' | 'end'][] = [
+    ['first', '最前一个位置', itinerary.first, head, 'start'],
+    ['last', '最后一个位置', itinerary.last, tail, 'end'],
+  ];
+  for (const [field, what, words, stretch, of] of ends) {
+    if (!stretch) continue;
+    const named = namedPlace(stretch, route);
+    if (named && !words.label.includes(named)) out.push(bad(file, `${field}.label`, `${what}的“${words.label}”里没有“${named}”：${of === 'start' ? '头一段' : '最后一段'}（“${stretch.id}”）他在那里，这里说的要是同一个地方`));
+    const dates = words.saysDates.map((entry): GregorianSaid => ({ ...entry, moment: entry.of === of ? stretch[of] : null, rank: 0 }));
+    out.push(...gregorianSaid(words.says, dates, file, field, what, { beginYear: yearAt(of === 'start' ? numbers[0] : numbers[numbers.length - 1]), allowAge: of === 'end' }));
+  }
+  const saidAge = /(\d+)岁/u.exec(itinerary.last.says)?.[1];
+  const age = ageAtDeath(itinerary);
+  if (saidAge !== undefined && age !== null && Number(saidAge) !== age) out.push(bad(file, 'last.says', `最后一个位置的第二行说“${saidAge}岁”，他去世那一天是 ${age} 周岁`));
+
+  itinerary.stretches.forEach((stretch, i) => {
+    const what = `“${stretch.id}”`;
+    lengths(stretch.label, stretch.says, at(i), what, rules.labelMax);
+    const named = namedPlace(stretch, route);
+    if (named && !stretch.label.includes(named)) out.push(bad(file, `${at(i)}.label`, `${what}的“${stretch.label}”里没有“${named}”：数据里这一段${stretch.kind === 'road' ? '是到那里去的路' : '他在那里'}，第一行说的要是同一个地方`));
+    out.push(...sentenceOpenings(stretch, i, file, rules));
+
+    const rank = (of: string): number => (of === 'start' ? 0 : of === 'end' ? Infinity : 1 + (stretch.waypoints ?? []).findIndex((point) => `wp:${point.name}` === of));
+    const [a, b] = [yearAt(numbers[i]), yearAt(numbers[i + 1] - 0.001)];
+    const dates = stretch.saysDates.map((entry): GregorianSaid => ({ ...entry, moment: entry.of === 'span' ? null : momentOf(stretch, entry.of), rank: rank(entry.of) }));
+    out.push(...gregorianSaid(stretch.says, dates, file, at(i), what, { beginYear: a, crossesNewYear: a !== undefined && b !== undefined && a !== b, stretch }));
+
+    if (stretch.unsure.trim() !== '' && hanCount(stretch.unsure) < UNSURE_MIN_HAN) out.push(bad(file, `${at(i)}.unsure`, `${what}的 unsure 写的是“${stretch.unsure}”：这不是一句话。哪里说不准要用字写出来（至少 ${UNSURE_MIN_HAN} 个汉字）；没有说不准的就空着`));
+    stretch.waypoints?.forEach((point, j) => {
+      const written = point.unsure?.trim() ?? '';
+      if (written !== '' && hanCount(written) < UNSURE_MIN_HAN) out.push(bad(file, `${at(i)}.waypoints[${j}].unsure`, `${what}路上的“${point.name}”的 unsure 写的是“${point.unsure}”：这不是一句话（至少 ${UNSURE_MIN_HAN} 个汉字）`));
     });
   });
   return out;
@@ -992,6 +1295,8 @@ function dayOfYear(tokens: DateToken[]): { lo: number; hi: number } | 'last' {
  * 这张表有没有照历表抄对，校验只能查到这里；表里没有日子落进去的年份，要靠对着历表读一遍（见 docs/data-spec.md“行迹”）。
  */
 export function checkItineraryYears(itinerary: Itinerary, file: string): Violation[] {
+  // 公历的行迹不手写年表：years 是空的，查的是工具算出来的年月的表（./itineraryGregorian.ts 的 gregorianYears）
+  if (datingOf(itinerary) === 'gregorian') return gregorianYears(itinerary, file);
   const out: Violation[] = [];
   const rows = itinerary.years;
   if (rows.length < 2) return [bad(file, 'years', '农历年的表至少两行：出生的那一年，和后面的每一年')];
@@ -1056,20 +1361,24 @@ export function checkItineraryYears(itinerary: Itinerary, file: string): Violati
 /**
  * 规则 22 十 时间轴用的那一份（itinerary.bar.json）：在，而且和工具现在照手写的那一份和人物的名字做出来的一字不差。
  * 它是工具做的，不手改；手写的那一份改了，要运行 npm run itinerary 重做，再一起提交。
+ * route 是这位人物的全程沙盘（工具做那一份的时候也读它：写了 roads.stopShows: "stop-years" 的沙盘上多出来的 name 也在比的里面）。
  */
-export function checkItineraryBar(itinerary: Itinerary, figure: Pick<Figure, 'name'>, files: ContentFiles, barFile: string): Violation[] {
+export function checkItineraryBar(itinerary: Itinerary, figure: Pick<Figure, 'name'>, files: ContentFiles, barFile: string, route?: Pick<RouteScene, 'places' | 'roads'>): Violation[] {
   if (!has(files, barFile)) return [bad(barFile, '', '没有这个文件：运行 npm run itinerary，把做出来的文件一起提交')];
-  const want = barText(projectItinerary(itinerary, figure));
+  const want = barText(projectItinerary(itinerary, figure, route));
   return files[barFile].replace(/^﻿/, '').replace(/\r\n?/g, '\n') === want ? [] : [bad(barFile, '', '和手写的那一份（itinerary.json）现在做出来的不一样：它是工具做的，不要手改；运行 npm run itinerary 重做，再提交')];
 }
 
 // ---------------------------------------------------------------- 入口
 
-/** 格式通过以后，一份行迹的规则 22 的前九句。 */
-export function checkItinerary(itinerary: Itinerary, file: string, figure: Pick<Figure, 'years' | 'stops'>, route: RouteScene): Violation[] {
+/**
+ * 格式通过以后，一份行迹的规则 22 的前九句。facts 是这座全程沙盘自己的数（现在只有一个：小像站在线上的一处离立了题签的地名点
+ * 最近多少公里，不给是 15）；validateItinerary 和做文件的工具照“人物/route”从 tests/stage/support/routeFacts.ts 取了交进来。
+ */
+export function checkItinerary(itinerary: Itinerary, file: string, figure: Pick<Figure, 'years' | 'stops'>, route: RouteScene, facts: { spotClearKm?: number } = {}): Violation[] {
   return [
     ...checkItineraryChain(itinerary, file, figure),
-    ...checkItineraryIds(itinerary, file, figure, route),
+    ...checkItineraryIds(itinerary, file, figure, route, facts.spotClearKm ?? ROUTE_SPOT_CLEAR_DEFAULT_KM),
     ...checkItineraryPrecision(itinerary, file),
     ...checkItinerarySources(itinerary, file),
     ...checkItineraryRoads(itinerary, file, route),
@@ -1103,6 +1412,9 @@ export function validateItinerary(files: ContentFiles, dir: string, figure: Figu
   if (shape.length > 0) return shape;
   const itinerary = read.data as Itinerary;
   const route = routeRead.data as RouteScene;
-  const found = checkItinerary(itinerary, file, figure, route);
-  return found.length > 0 ? found : checkItineraryBar(itinerary, figure, files, barFile);
+  const found = checkItinerary(itinerary, file, figure, route, routeFactsOf(figure));
+  return found.length > 0 ? found : checkItineraryBar(itinerary, figure, files, barFile, route);
 }
+
+/** 一位人物的全程沙盘自己的数，交给 checkItinerary 的那一组（键是“人物/route”）。 */
+export const routeFactsOf = (figure: Pick<Figure, 'id'>): { spotClearKm: number } => ({ spotClearKm: routeSpotClearKm(`${figure.id}/${ROUTE_SCENE_ID}`) });

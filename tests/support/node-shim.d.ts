@@ -3,7 +3,8 @@
 // 只给 tests/ 里的程序和 vite.config.ts 用（都在 Node 里跑；vite.config.ts 用它改构建清单）；src/ 里的程序不要用。
 declare module 'node:fs' {
   export function readFileSync(path: string | URL): Uint8Array;
-  export function statSync(path: string | URL): { size: number };
+  /** size 是字节数；mtimeMs 是最后一次改动的时刻（毫秒）。 */
+  export function statSync(path: string | URL): { size: number; mtimeMs: number };
   export function writeFileSync(path: string | URL, data: Uint8Array | string): void;
   export function mkdirSync(path: string | URL, options?: { recursive?: boolean }): void;
   export function existsSync(path: string | URL): boolean;

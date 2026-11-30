@@ -44,6 +44,7 @@ npm start
 | 命令 | 做什么 |
 |---|---|
 | `npm run itinerary` | 照手写的行迹（`content/figures/<人物>/itinerary.json`）做出时间轴用的那一份（`itinerary.bar.json`）。不开浏览器，一两秒。手写的那一份改了就重做，两份一起提交。 |
+| `ITINERARY_COPIES=<存着抄本的文件夹> npm run itinerary:copies` | 核对原话：公历纪日的行迹（`itinerary.json` 里写了 `dating: "gregorian"` 的）里，每一个日子的原话是不是一字不差地在它那一份存下来的抄本里，`head` 是不是原话前面最近的那一行日子（没有找到的、`head` 和原话之间还夹着一行日子的，这一趟算没有过）；印出找到、照 `copyReads` 换过以后找到、没有找到、不引的各有几个，再一条一条列出来。**制作的人在自己的机器上跑：不在 `npm run check` 里，发布的流程也不跑**——存下来的抄本不进仓库。没有给文件夹的时候它说一句、什么也不做；现在还没有哪位人物的行迹是公历的。见数据规格“行迹·第二种纪日” |
 | `npm run bake` | 给每座沙盘的地面上色，存成两张图和一份清单，放在 `content/figures/<人物>/baked/`。有了它，沙盘打开时不用现画地面（开发机上徐州摆好快一秒上下）。一座沙盘十几秒；地面没有变时什么也不写 |
 | `node tools/fetch-dem.mjs <输出文件，不带后缀> <西> <东> <南> <北> [每格多少米]`（在 `spikes/art-direction/` 里跑） | 取一站沙盘的地形文件：一块地方今天的高程，存成一张网格。要连外面的高程瓦片服务，所以只在添一座新沙盘时跑一次，取下来的 `.bin` 改名放进 `content/figures/<人物>/scenes/<站>.terrain.bin`，范围和行列数写进场景文件的 `terrain`。不带参数取的是徐州那一张。黄州的是：`node tools/fetch-dem.mjs out/huangzhou 114.80 114.92 30.385 30.49 60`（193 列 × 195 行，每格约 60 米） |
 | `npm run route:terrain`、`npm run route:today` | 做一位人物的全程沙盘的地形文件和“今天的海岸、湖、河”（`content/figures/<人物>/scenes/route.terrain.bin`、`route.today.geojson`）。只照 `tests/tools/route/figures.ts` 那张表里这位人物写的源数据做（苏轼的是 `spikes/art-direction/route/data/` 里的文件），不连外面的服务；文件没有变时什么也不写。平常用不着跑 |
@@ -55,7 +56,7 @@ npm start
 
 五条 `route:` 的命令给哪一位人物做，用环境变量 `ROUTE_FIGURE` 说（人物的文件夹名）：`ROUTE_FIGURE=su-shi npm run route:terrain`。`tests/tools/route/figures.ts` 那张表一位人物一行，写着他的源数据在哪、岸线裁到哪个方框、源数据里哪个湖要放回原来的大小、沿河的路离河多远；地形文件的格子（多少列、多少行、四边在哪）和两个文件叫什么，工具从他的场景文件 `scenes/route.json` 里读，不另存一份。表里现在有两位（`su-shi`、`goethe`），所以 `ROUTE_FIGURE` 一定要写：不写，工具停下来说表里有谁，不悄悄挑一位（表里只有一位人物的时候可以不写，做的就是他）。添一位人物：先有他的场景文件和源数据，再在表里添一行。一行里的方框和湖是跟着源数据走的，不是随意定的：工具不裁陆地，方框得是源数据的陆地已经裁到的那一个；源数据里写着改过的湖，每一个都要列出来——不然工具停下来说，什么也不写。一行要写全了才提交（`npm test` 对每一行都查）；来做文件的时候只查正在做的那一位，别人的一行没写全不碍事，他自己的沿河的路还没配全，工具照做、照印，末了说他那一行和场景里沿河的路对不上，以失败收场。
 
-`STILLS_OUT=… npm run stills` 是 bash 的写法（`ROUTE_FIGURE=…` 也是）；PowerShell 里写 `$env:STILLS_OUT = 'content/figures'; npm run stills; Remove-Item Env:STILLS_OUT`。每次拍完，`tests/shots/stills/<人物>-<站>.html` 是给人看的一页（不进仓库，直接用浏览器打开）：每张图上用红点标着各条题签指的位置，画面变了的那几张有标记。
+`STILLS_OUT=… npm run stills` 是 bash 的写法（`ROUTE_FIGURE=…`、`ITINERARY_COPIES=…` 也是）；PowerShell 里写 `$env:STILLS_OUT = 'content/figures'; npm run stills; Remove-Item Env:STILLS_OUT`。每次拍完，`tests/shots/stills/<人物>-<站>.html` 是给人看的一页（不进仓库，直接用浏览器打开）：每张图上用红点标着各条题签指的位置，画面变了的那几张有标记。
 
 这两条命令都会打开一个浏览器。同一时刻只能开一个，所以不要和 `npm run test:e2e`、上面拍照的命令同时跑。先后不能反：先 `npm run bake`，再拍定格图（定格图是在先画好的地面上拍的，清单里记着用的是哪一份地面）。
 

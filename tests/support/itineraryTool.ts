@@ -7,6 +7,9 @@
 //   一、日子      儒略历的一天是第几天；一个日子最早、最晚是哪一天；农历年的表。
 //   二、位置      每一段的头尾放在时间轴的哪一天（只用来摆位置，从不显示成日子）。
 //   三、做文件    时间轴用的那一份长什么样，写成文件是什么字。
+// 上面三段是头一种纪日（年号纪年、儒略历）的。公历的行迹（dating 写 gregorian）另有一段，在文件的最后：
+//   四、公历      公历的一天是第几天、星期几、复活节；一个日子占哪几天；年月的表；头尾和路上各处排在哪；它的那一份怎么做。
+// 两种纪日各走各的：不写 dating 的行迹，这里对它做的每一步都和添上第四段以前一样。
 
 import type {
   Itinerary,
@@ -17,6 +20,7 @@ import type {
   ItineraryStretch,
   ItineraryWaypoint,
 } from '../../src/domain/itinerary';
+import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
 
 // ================================================================ 一、日子
@@ -236,8 +240,11 @@ const twoPlaces = (n: number): number => Math.round(n * 100) / 100;
  * 句子（label、says、unsure、first、last）原样抄，一个字不动；程序不拼句子——“说不准的”只是把这一段的和路上那几处的
  * 一条一条接起来（unsureOf）。人物的名字照 figure.json 的 name 抄（时间轴给读屏念的名字、首页第一行开头的名字用它）。
  * 第一行括号里担保不了的公历月份（westernMonths 里 held 是 false 的）一段一段记在 plainMonths 里：时间轴在那些天只写年份。
+ * route 是这位人物的全程沙盘（可以不给）：它写了 roads.stopShows: "stop-years" 的时候，站在不是这一截年月那一站的地名点上的一段多写一个 name
+ *（placeNameOf）；没有写的沙盘、没有给沙盘的，做出来的和以前一个字节不差。公历的行迹（dating 写 gregorian）照第四段的办法做。
  */
-export function projectItinerary(itinerary: Itinerary, figure: Pick<Figure, 'name'>): ItineraryBar {
+export function projectItinerary(itinerary: Itinerary, figure: Pick<Figure, 'name'>, route?: Pick<RouteScene, 'places' | 'roads'>): ItineraryBar {
+  if (itinerary.dating === 'gregorian') return projectGregorian(itinerary, figure, route);
   const zero = dayZero(itinerary) ?? 0;
   const { numbers } = boundaryNumbers(itinerary);
   const unheld = westernMonths(itinerary).filter((pair) => !pair.held);
@@ -252,7 +259,11 @@ export function projectItinerary(itinerary: Itinerary, figure: Pick<Figure, 'nam
     if (stretch.kind === 'stop') out.place = stretch.place;
     if (stretch.kind === 'elsewhere') {
       const point = stretch.tablePoint;
-      if (point.type === 'stop-point' || point.type === 'place') out.place = point.place;
+      if (point.type === 'stop-point' || point.type === 'place') {
+        out.place = point.place;
+        const name = placeNameOf(stretch, route);
+        if (name !== undefined) out.name = name;
+      }
       if (point.type === 'way-vertex') out.spot = point.modern ? [point.way, point.at, point.name, point.modern] : [point.way, point.at, point.name];
     }
     if (stretch.kind === 'road') {
@@ -276,4 +287,276 @@ export function projectItinerary(itinerary: Itinerary, figure: Pick<Figure, 'nam
 /** 时间轴用的那一份写成文件里的字：不缩进，一行，最后有一个换行。（工具做的，不手改；页面的程序把它整个带进时间轴的那一块。） */
 export function barText(bar: ItineraryBar): string {
   return `${JSON.stringify(bar)}\n`;
+}
+
+/**
+ * 站在一个地名点上的一段，做出来的那一份里要不要多写那个地名点的名字（name），写什么。
+ * 只有全程沙盘写了 roads.stopShows: "stop-years" 的才写：那样的沙盘上一站讲的是它那几年走的路，停下来以后摆的是这一截年月那一站的画面，
+ * 画面里不一定有这个地名点的题签；这个地名点不是这一截年月的那一站的（stop-point、place），名字就带上，没有题签的时候立在小像旁边。
+ */
+export function placeNameOf(stretch: ItineraryStretch, route?: Pick<RouteScene, 'places' | 'roads'>): string | undefined {
+  if (!route || route.roads.stopShows !== 'stop-years' || stretch.kind !== 'elsewhere') return undefined;
+  const point = stretch.tablePoint;
+  if (point.type !== 'stop-point' && point.type !== 'place') return undefined;
+  const place = route.places.find((item) => item.id === point.place);
+  if (!place) return undefined;
+  return stretch.stopYearsOf !== null && (place.stops ?? []).includes(stretch.stopYearsOf) ? undefined : place.name;
+}
+
+// ================================================================ 四、公历
+
+/** 公历（格里历）的某年某月某日是第几天（儒略日数）。 */
+export function gregorianDay(year: number, month: number, day: number): number {
+  const a = Math.floor((14 - month) / 12);
+  const y = year + 4800 - a;
+  const m = month + 12 * a - 3;
+  return day + Math.floor((153 * m + 2) / 5) + 365 * y + Math.floor(y / 4) - Math.floor(y / 100) + Math.floor(y / 400) - 32045;
+}
+
+/** gregorianDay 倒过来：第几天是公历的哪年、哪月、哪日。 */
+export function gregorianDate(n: number): [number, number, number] {
+  const a = Math.floor(n) + 32044;
+  const b = Math.floor((4 * a + 3) / 146097);
+  const c = a - Math.floor((146097 * b) / 4);
+  const d = Math.floor((4 * c + 3) / 1461);
+  const e = c - Math.floor((1461 * d) / 4);
+  const m = Math.floor((5 * e + 2) / 153);
+  return [100 * b + d - 4800 + Math.floor(m / 10), m + 3 - 12 * Math.floor(m / 10), e - Math.floor((153 * m + 2) / 5) + 1];
+}
+
+const isoText = (year: number, month: number, day: number): string => `${String(year).padStart(4, '0')}-${twoDigits(month)}-${twoDigits(day)}`;
+
+/** 第几天写成“1801-05-04”（公历）。 */
+export function gregorianIso(n: number): string {
+  return isoText(...gregorianDate(n));
+}
+
+/** “1801-05-04”是第几天（公历）；写法不对、没有这一天（1800 年 2 月 29 日）给 null。 */
+export function gregorianDayOfIso(written: unknown): number | null {
+  if (typeof written !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(written);
+  if (!match) return null;
+  const n = gregorianDay(Number(match[1]), Number(match[2]), Number(match[3]));
+  return gregorianIso(n) === written ? n : null;
+}
+
+/** 第几天是星期几：0 是星期一，6 是星期日。 */
+export const weekdayOf = (n: number): number => ((Math.floor(n) % 7) + 7) % 7;
+
+/** 公历某一年的复活节（星期日）是几月几日。 */
+export function easterOf(year: number): [number, number] {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  return [Math.floor((h + l - 7 * m + 114) / 31), ((h + l - 7 * m + 114) % 31) + 1];
+}
+
+/** 公历的一个日子占哪几天：named 是它说的那一天（day、about、plan 才有），lo、hi 是范围的头一天、最后一天。没有写、写得不对的是 null。 */
+export interface GregorianWindow {
+  named: number | null;
+  lo: number | null;
+  hi: number | null;
+}
+
+/**
+ * 公历的一个日子占哪几天。day：就是那一天。about：说的是那一天，范围是 earliest 到 latest。
+ * plan：说的是他打算的那一天，最晚到 latest（没有写就是那一天）。别的：earliest 到 latest。
+ */
+export function gregorianWindow(moment: ItineraryMoment): GregorianWindow {
+  if (moment.precision === 'day' || moment.precision === 'about' || moment.precision === 'plan') {
+    const named = moment.month === undefined || moment.day === undefined ? null : gregorianDayOfIso(isoText(moment.year, moment.month, moment.day));
+    if (moment.precision === 'day') return { named, lo: named, hi: named };
+    if (moment.precision === 'about') return { named, lo: moment.earliest === undefined ? named : gregorianDayOfIso(moment.earliest), hi: moment.latest === undefined ? named : gregorianDayOfIso(moment.latest) };
+    return { named, lo: named, hi: moment.latest === undefined ? named : gregorianDayOfIso(moment.latest) };
+  }
+  return { named: null, lo: gregorianDayOfIso(moment.earliest), hi: gregorianDayOfIso(moment.latest) };
+}
+
+/** 生在 born 那一天（第几天）的人，year 这一年的生日是第几天。2 月 29 日生的，平年算 3 月 1 日。 */
+export function birthdayIn(born: number, year: number): number {
+  const [, month, day] = gregorianDate(born);
+  return gregorianDayOfIso(isoText(year, month, day)) ?? gregorianDay(year, 3, 1);
+}
+
+/** 一截年月：从一个 1 月 1 日或者一个生日起（头一截从出生那天起），到下一截起头的前一天。first 是它起头的那一天（第几天），age 是周岁。 */
+export interface GregorianPeriod {
+  year: number;
+  first: number;
+  age: number;
+}
+
+/**
+ * 公历的行迹的年月的表：头一行从出生那一天起（0 岁），后面在每一个 1 月 1 日、每一个生日各起一行，一直到去世的那一天；
+ * 周岁在每一个生日加一。2 月 29 日生的，平年的生日算 3 月 1 日。头尾两天还没有写对的时候是空的。
+ */
+export function gregorianPeriods(itinerary: Pick<Itinerary, 'stretches'>): GregorianPeriod[] {
+  const { stretches } = itinerary;
+  if (stretches.length === 0) return [];
+  const born = gregorianWindow(stretches[0].start).named;
+  const died = gregorianWindow(stretches[stretches.length - 1].end).named;
+  if (born === null || died === null) return [];
+  const [bornYear] = gregorianDate(born);
+  const [diedYear] = gregorianDate(died);
+  const birthday = (year: number): number => birthdayIn(born, year);
+  const out: GregorianPeriod[] = [{ year: bornYear, first: born, age: 0 }];
+  for (let year = bornYear; year <= diedYear; year++) {
+    const starts = [...new Set([gregorianDay(year, 1, 1), birthday(year)])].sort((a, b) => a - b);
+    for (const first of starts) if (first > born && first <= died) out.push({ year, first, age: year - bornYear - (first < birthday(year) ? 1 : 0) });
+  }
+  return out;
+}
+
+/** 要排到时间轴上的一个日子（公历的行迹）：链上的（头一段的 start、各段的 end），或者一段路上精确到日、又有位置的一处。 */
+export interface GregorianInstant {
+  /** 第几段（从 0 数）。 */
+  stretch: number;
+  /** 路上的第几处（这一段 waypoints 里的第几个）；链上的日子是 null。 */
+  waypoint: number | null;
+  /** 是不是头一段的 start。 */
+  start: boolean;
+  moment: ItineraryMoment;
+  /** 收紧以后它占的一截：从 lo 起，到 hi 以前（都是第几天；一天是从零点到下一天的零点）。 */
+  lo: number;
+  hi: number;
+  /** 放在哪（第几天，带小数）；放不了的是 NaN。 */
+  at: number;
+}
+
+export interface GregorianPlacing {
+  /** 第 0 天（头一段的 start 那一天）；还没有写对的是 NaN。 */
+  zero: number;
+  instants: GregorianInstant[];
+  /** 链上的每个日子放在哪一天（头一段的 start，后面是每一段的 end）；放不了的是 NaN。 */
+  numbers: number[];
+  /** 放不了的：第几个要排的日子，哪里不对。 */
+  problems: { instant: number; problem: string }[];
+}
+
+/** 排不下的三种话（规则 22 一 照这几句报，测试也照它们认）。 */
+export const PLACING_SQUEEZED = '这一个日子排不到前后两个日子中间';
+export const PLACING_TWO_PERIODS = '范围里有两个年月的起头（1 月 1 日或者生日）：时间轴说不出这是哪一年的事，把范围收窄，或者拆成两段';
+export const PLACING_SHARED_PERIOD = '和前后的日子共用的一截里有一个年月的起头（1 月 1 日或者生日）：排不出哪一年';
+
+/**
+ * 公历的行迹：链上的日子和路上精确到日、又有位置的各处，各放在时间轴的哪一天。只用来摆位置，从不显示成日子：
+ *   一、要排的：头一段的 start；然后每一段里，它路上精确到日又有位置的各处，再是它的 end；
+ *   二、每个日子占的一截：day、about、plan 是它说的那一天（零点到下一天的零点），别的是范围的头一天零点到最后一天的下一天零点；
+ *   三、收紧：从前往后，每一截的头不早于前一截的头；从后往前，每一截的尾不晚于后一截的尾。收紧以后头不早于尾的排不下；
+ *   四、从前往后放：收紧以后一模一样的连着几个算一组，可用的是从“这一截的头、前一个放的地方”里晚的那一个到这一截的尾。
+ *       一组只有一个、是链上的日子、可用的这一截里正好有一个年月的起头的，放在那个起头上（这样第一行说的“哪一年、几岁、在哪”担保得了）；
+ *       有两个的排不下；别的把这一组匀着排在可用的这一截里；一组不止一个、里面又有年月的起头的排不下。
+ * 一天里走完的一趟路，头在这一天的三分之一处、尾在三分之二处；路上的一处从不排到这一段开始以前。
+ */
+export function placeInstants(itinerary: Pick<Itinerary, 'stretches'>): GregorianPlacing {
+  const instants: GregorianInstant[] = [];
+  const problems: GregorianPlacing['problems'] = [];
+  itinerary.stretches.forEach((stretch, i) => {
+    const add = (moment: ItineraryMoment, waypoint: number | null, start: boolean): void => {
+      const { named, lo, hi } = gregorianWindow(moment);
+      const [a, b] = named !== null ? [named, named + 1] : lo !== null && hi !== null && moment.precision !== 'day' && moment.precision !== 'about' && moment.precision !== 'plan' ? [lo, hi + 1] : [NaN, NaN];
+      instants.push({ stretch: i, waypoint, start, moment, lo: a, hi: b, at: NaN });
+    };
+    if (i === 0) add(stretch.start, null, true);
+    if (stretch.kind === 'road') {
+      (stretch.waypoints ?? []).forEach((point, j) => {
+        if (point.at !== undefined && point.date?.precision === 'day') add(point.date, j, false);
+      });
+    }
+    add(stretch.end, null, false);
+  });
+  const zero = instants.length > 0 && !Number.isNaN(instants[0].lo) && instants[0].moment.precision === 'day' ? instants[0].lo : NaN;
+
+  // 自己就不对的（范围没有写全、头比尾晚）先拿出去，剩下的收紧
+  const live = instants.filter((item, index) => {
+    if (!Number.isNaN(item.lo) && !Number.isNaN(item.hi) && item.lo < item.hi) return true;
+    problems.push({ instant: index, problem: '范围没有写全，或者最早的一天比最晚的一天还晚：最早、最晚哪一天两头都要写对（day、about、plan 写 month、day）' });
+    return false;
+  });
+  for (let i = 1; i < live.length; i++) live[i].lo = Math.max(live[i].lo, live[i - 1].lo);
+  for (let i = live.length - 2; i >= 0; i--) live[i].hi = Math.min(live[i].hi, live[i + 1].hi);
+  const placed = live.filter((item) => {
+    if (item.lo < item.hi) return true;
+    problems.push({ instant: instants.indexOf(item), problem: PLACING_SQUEEZED });
+    return false;
+  });
+
+  const starts = gregorianPeriods(itinerary).map((period) => period.first);
+  let previous = -Infinity;
+  for (let i = 0; i < placed.length; ) {
+    let j = i;
+    while (j + 1 < placed.length && placed[j + 1].lo === placed[i].lo && placed[j + 1].hi === placed[i].hi) j += 1;
+    const many = j - i + 1;
+    const from = Math.max(placed[i].lo, previous);
+    const until = placed[i].hi;
+    const inside = starts.filter((first) => first > from && first < until);
+    if (many === 1 && placed[i].waypoint === null && inside.length === 1) placed[i].at = inside[0];
+    else {
+      if (many === 1 && placed[i].waypoint === null && inside.length > 1) problems.push({ instant: instants.indexOf(placed[i]), problem: PLACING_TWO_PERIODS });
+      if (many > 1 && inside.length > 0) problems.push({ instant: instants.indexOf(placed[i]), problem: PLACING_SHARED_PERIOD });
+      for (let k = 0; k < many; k++) placed[i + k].at = from + ((k + 1) * (until - from)) / (many + 1);
+    }
+    previous = placed[j].at;
+    i = j + 1;
+  }
+  problems.sort((a, b) => a.instant - b.instant);
+  return { zero, instants, numbers: instants.filter((item) => item.waypoint === null).map((item) => item.at), problems };
+}
+
+/** 要排的第几个日子叫什么（给报错的话用）：“t31.end”“t31 路上的某地”；头一个是“<头一段>.start”。 */
+export function instantName(itinerary: Pick<Itinerary, 'stretches'>, instant: GregorianInstant): string {
+  const stretch = itinerary.stretches[instant.stretch];
+  if (instant.waypoint !== null) return `${stretch.id} 路上的“${stretch.waypoints?.[instant.waypoint]?.name ?? ''}”`;
+  return `${stretch.id}.${instant.start ? 'start' : 'end'}`;
+}
+
+/**
+ * 公历的行迹的时间轴用的那一份。句子原样抄；dating、sizes、legend 手写的那一份有才写；years 是年月的表（公元年、""、从第几天起、周岁）；
+ * until 和 legs 里的“第几天”是 placeInstants 排出来的位置，取到小数点后两位；没有 plainMonths。
+ */
+function projectGregorian(itinerary: Itinerary, figure: Pick<Figure, 'name'>, route?: Pick<RouteScene, 'places' | 'roads'>): ItineraryBar {
+  const placing = placeInstants(itinerary);
+  const zero = Number.isNaN(placing.zero) ? 0 : placing.zero;
+  const stretches = itinerary.stretches.map((stretch, i): ItineraryBarStretch => {
+    const out: ItineraryBarStretch = { id: stretch.id, look: lookOf(stretch), label: stretch.label, says: stretch.says, until: twoPlaces(placing.numbers[i + 1] - zero) };
+    const unsure = unsureOf(stretch);
+    if (unsure !== '') out.unsure = unsure;
+    if (stretch.stopYearsOf !== null) out.group = stretch.stopYearsOf;
+    if (stretch.kind === 'stop') out.place = stretch.place;
+    if (stretch.kind === 'elsewhere') {
+      const point = stretch.tablePoint;
+      if (point.type === 'stop-point' || point.type === 'place') {
+        out.place = point.place;
+        const name = placeNameOf(stretch, route);
+        if (name !== undefined) out.name = name;
+      }
+      if (point.type === 'way-vertex') out.spot = point.modern ? [point.way, point.at, point.name, point.modern] : [point.way, point.at, point.name];
+    }
+    if (stretch.kind === 'road') {
+      out.ways = stretch.parts.flatMap((part) => part.ways);
+      out.dashed = stretch.parts.map((part) => part.class === 'schematic');
+      const legs = placing.instants.filter((item) => item.stretch === i && item.waypoint !== null);
+      if (legs.length > 0) out.legs = legs.map((item) => [(stretch.waypoints ?? [])[item.waypoint ?? 0].at ?? [NaN, NaN], twoPlaces(item.at - zero)]);
+    }
+    return out;
+  });
+  return {
+    day0: gregorianIso(zero),
+    name: figure.name,
+    ...(itinerary.dating !== undefined ? { dating: itinerary.dating } : {}),
+    ...(itinerary.sizes !== undefined ? { sizes: itinerary.sizes } : {}),
+    ...(itinerary.legend !== undefined ? { legend: itinerary.legend } : {}),
+    years: gregorianPeriods(itinerary).map((period) => [period.year, '', period.first - zero, period.age]),
+    first: { label: itinerary.first.label, says: itinerary.first.says },
+    last: { label: itinerary.last.label, says: itinerary.last.says },
+    stretches,
+  };
 }

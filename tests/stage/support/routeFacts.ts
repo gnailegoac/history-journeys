@@ -162,6 +162,22 @@ export function camerasTooNear(scene: RouteScene, nearestM: number): string[] {
     .map((section) => `${section.heading}：distanceM 写的是 ${section.camera.distanceM}，这座沙盘最近 ${nearestM}`);
 }
 
+// ---------------------------------------------------------------- 小像站在线上的一处，离立了题签的地名点最近多近：一座沙盘一个数
+
+/**
+ * 行迹里小像站在一条线上、沙盘平时没有立名字的一处（tablePoint 是 way-vertex），要离每一个立了题签的地名点都超过多少公里
+ *（规则 22 第二句：不然他站在那条题签旁边，旁边又立出这一处的名字，一个地方成了两个名字）。一座沙盘一个数，键是“人物/route”。
+ * 表里没有的沙盘是 15 公里（苏轼的那一座：他站的七处离最近的题签 83 到 474 公里）。
+ * 歌德的这一座是 3 公里：他的沙盘小得多，画着的路有几趟的尽头离立了题签的地名点只有五到十二公里（弗朗岑斯巴德离埃格尔 4.8 公里，
+ * 贝尔卡、上罗斯拉离魏玛 9.4、11.6 公里，威斯巴登离美因茨 9.5 公里，多恩堡离耶拿 10.4 公里），他在那里住下来的日子，小像要站得上去。
+ */
+export const ROUTE_SPOT_CLEAR_KM: Readonly<Record<string, number>> = { 'goethe/route': 3 };
+/** 表里没有的沙盘照这个数查。 */
+export const ROUTE_SPOT_CLEAR_DEFAULT_KM = 15;
+
+/** key 这座全程沙盘的那个数：表里有就是表里的，没有是 15。table 不写用上面那张表（测试交编出来的表）。 */
+export const routeSpotClearKm = (key: string, table: Readonly<Record<string, number>> = ROUTE_SPOT_CLEAR_KM): number => table[key] ?? ROUTE_SPOT_CLEAR_DEFAULT_KM;
+
 // ---------------------------------------------------------------- roads.boats：船走的线画在哪
 
 /** 这座沙盘的船是不是走在水上（roads.boats 写 on）；不写、写 beside 是画在河的一边。 */

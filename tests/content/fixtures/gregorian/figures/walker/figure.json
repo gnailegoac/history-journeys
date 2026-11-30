@@ -1,0 +1,42 @@
+{
+  "id": "walker",
+  "name": "编出来的行人",
+  "era": "编出来的年代",
+  "years": "1799–1804",
+  "tagline": "测试用的虚构人物，不是史实。",
+  "intro": [
+    "这是测试用的一位编出来的人物：他的行迹是公历纪日的，一站的年月分成前后两截，去丑泉走了个来回，到寅镇没有画路，到辰关一天走完。"
+  ],
+  "stops": [
+    {
+      "id": "zi",
+      "title": "子城：编出来的一站",
+      "shortTitle": "子城",
+      "years": "1799–1804",
+      "age": "编的",
+      "place": {
+        "id": "zi",
+        "ancient": "子城",
+        "modern": "子城",
+        "lngLat": [159, 20.5]
+      },
+      "summary": "测试用的一站，不是史实。",
+      "status": "outline"
+    },
+    {
+      "id": "chou",
+      "title": "丑泉：编出来的一站",
+      "shortTitle": "丑泉",
+      "years": "1801",
+      "age": "编的",
+      "place": {
+        "id": "chou",
+        "ancient": "丑泉",
+        "modern": "丑泉",
+        "lngLat": [160.6, 20]
+      },
+      "summary": "测试用的一站，不是史实。",
+      "status": "outline"
+    }
+  ]
+}

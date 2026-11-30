@@ -1,0 +1,123 @@
+{
+  "level": "route",
+  "stopId": "route",
+  "style": "made-up-lines",
+  "credits": ["地形：测试用的假数据，不是真的高程。", "海岸：测试用的假数据，不是今天的地图。"],
+  "sources": [
+    { "id": "m1", "basis": "own-words", "cite": "编出来的日记" },
+    { "id": "m2", "basis": "later", "cite": "编出来的今天的地图" }
+  ],
+  "frame": {
+    "center": [160, 20],
+    "projection": { "kind": "lambert-conic", "lat1": 18, "lat2": 22 },
+    "scale": 60,
+    "westM": 300000,
+    "eastM": 300000,
+    "northM": 200000,
+    "southM": 200000,
+    "datumM": 0,
+    "relief": { "kind": "low-hills-more", "lowBelowM": 300, "lowTimes": 25, "power": 0.6, "highTimes": 16 }
+  },
+  "terrain": {
+    "class": "real",
+    "basis": "编出来的高程网格（这座样本没有带地形文件：它只给行迹的规则用）。",
+    "sourceIds": ["m2"],
+    "file": "route.terrain.bin",
+    "cols": 86,
+    "rows": 53,
+    "west": 156.6,
+    "east": 163.4,
+    "south": 17.9,
+    "north": 22.06,
+    "heightUnit": "m",
+    "recipe": { "class": "schematic", "basis": "地面照网格量到的样子。", "sourceIds": [], "kind": "as-measured", "edgeTaperM": 20000, "blank": [] },
+    "edits": []
+  },
+  "water": {
+    "levels": { "class": "today", "basis": "海面画在海拔 0 米。", "sourceIds": ["m2"], "values": { "normal": 0 } },
+    "todayFile": "route.today.geojson",
+    "coast": { "name": "海岸", "class": "today", "basis": "照编出来的今天的地图画。", "sourceIds": ["m2"] },
+    "rivers": [],
+    "lakes": [],
+    "washes": []
+  },
+  "places": [
+    { "id": "p-zi", "name": "子城", "at": [159, 20.5], "stops": ["zi"], "class": "today", "basis": "照编出来的今天的地图上的位置。", "sourceIds": ["m2"] },
+    { "id": "p-chou", "name": "丑泉", "at": [160.6, 20], "stops": ["chou"], "class": "today", "basis": "照编出来的今天的地图上的位置。", "sourceIds": ["m2"] },
+    { "id": "p-yin", "name": "寅镇", "at": [159.15, 20.55], "class": "today", "basis": "照编出来的今天的地图上的位置。", "sourceIds": ["m2"] }
+  ],
+  "strips": [
+    { "id": "s-zi", "of": "p-zi", "text": "子城" },
+    { "id": "s-chou", "of": "p-chou", "text": "丑泉" },
+    { "id": "s-yin", "of": "p-yin", "text": "寅镇" }
+  ],
+  "far": [],
+  "roads": {
+    "stopShows": "stop-years",
+    "ways": [
+      { "id": "w-zi-mao", "by": "land", "line": [[159, 20.5], [159.4, 20.4], [159.8, 20.25]] },
+      { "id": "w-mao-chou", "by": "land", "line": [[159.8, 20.25], [160.2, 20.1], [160.6, 20]] },
+      { "id": "w-zi-chen", "by": "land", "line": [[159, 20.5], [159.1, 20.8], [159.3, 21.1]] }
+    ],
+    "journeys": [
+      {
+        "id": "j-chou-out",
+        "name": "去丑泉",
+        "stop": "chou",
+        "date": "1801 年 5 月 4 日到 6 日",
+        "parts": [{ "name": "1801 年子城到丑泉的路", "class": "text", "basis": "编出来的日记写了路上的卯村。", "sourceIds": ["m1"], "ways": ["w-zi-mao", "w-mao-chou"] }]
+      },
+      {
+        "id": "j-chou-back",
+        "name": "从丑泉回子城",
+        "stop": "zi",
+        "date": "1801 年 8 月 20 日到 22 日或 23 日",
+        "parts": [{ "name": "1801 年丑泉回子城的路", "class": "schematic", "basis": "只知道两头，照去的路画。", "sourceIds": ["m1"], "ways": ["-w-mao-chou", "-w-zi-mao"] }]
+      },
+      {
+        "id": "j-chen-out",
+        "name": "去辰关",
+        "stop": "zi",
+        "date": "1802 年 7 月 12 日",
+        "parts": [{ "name": "1802 年子城到辰关的路", "class": "text", "basis": "编出来的日记写了动身和到的钟点。", "sourceIds": ["m1"], "ways": ["w-zi-chen"] }]
+      },
+      {
+        "id": "j-chen-back",
+        "name": "从辰关回子城",
+        "stop": "zi",
+        "date": "1802 年 7 月 23 日以后，26 日已在子城",
+        "parts": [{ "name": "1802 年辰关回子城的路", "class": "text", "basis": "编出来的信写了打算哪一天动身。", "sourceIds": ["m1"], "ways": ["-w-zi-chen"] }]
+      }
+    ]
+  },
+  "sections": [
+    {
+      "heading": "全程",
+      "date": "1799 年到 1804 年",
+      "line": "编出来的行人走过的两站。",
+      "camera": { "target": [160, 20], "distanceM": 40000, "pitch": 40, "bearing": 0, "fov": 18, "closest": 0.75, "mustShow": ["frame"] },
+      "strips": ["s-zi", "s-chou", "s-yin"],
+      "explain": ["recipe", "coast"]
+    },
+    {
+      "heading": "子城那几年",
+      "date": "1799 年到 1804 年",
+      "line": "住在子城的两截日子里走的路。",
+      "camera": { "target": [159.2, 20.7], "distanceM": 17000, "pitch": 46, "bearing": 0 },
+      "strips": ["s-zi", "s-yin"],
+      "explain": ["j-chou-back"],
+      "stop": "zi"
+    },
+    {
+      "heading": "丑泉那一年",
+      "date": "1801 年",
+      "line": "去丑泉的路。",
+      "camera": { "target": [160.2, 20.2], "distanceM": 17000, "pitch": 46, "bearing": 0 },
+      "strips": ["s-chou", "s-zi"],
+      "explain": ["j-chou-out"],
+      "stop": "chou"
+    }
+  ],
+  "notDrawn": [],
+  "general": [{ "id": "made-up", "text": "这座沙盘是测试用的：城、路、日记都是编的，地图上找不到。" }]
+}

@@ -129,6 +129,9 @@ const copyProblem = (value: unknown): string | null => {
 /** 一份或者两份抄本的 id。 */
 export const copyIds = (copy: ItineraryMoment['copy']): string[] => (copy === undefined ? [] : Array.isArray(copy) ? [...copy] : [copy]);
 
+/** sizes：最窄的一段照写的速度播放，走完至少要这么多秒。 */
+export const SIZES_BLOCK_MIN_S = 0.1;
+
 /** 公历的行迹的格式：字段齐全、类型对、没有不认识的字段；另查几处样子表里写不出来的。 */
 export function checkGregorianShape(data: unknown, file: string): Violation[] {
   const out = checkShape(data, ITINERARY, file);
@@ -140,6 +143,10 @@ export function checkGregorianShape(data: unknown, file: string): Violation[] {
     if (units.length !== 5 || units.some((value) => !(value > 0))) zero('sizes.units', '应该是五个大于 0 的数：路上的一段多宽；住在一站的一段最窄多宽、每“年数的平方根”多宽；别的一段最窄多宽、每“年数的平方根”多宽');
     if (!(runMin >= 0)) zero('sizes.runMin', '应该是一个不小于 0 的数（一截连着的年月最窄多宽）');
     if (!(pace > 0)) zero('sizes.pace', '应该是一个大于 0 的数（播放时每秒走几个单位）');
+    // 播放的时候一帧最多走最窄的一段那么远（src/timebar/barState.ts 的 gapMaxMs）：最窄的一段走完要的时间比一帧还短的话，圆钮几乎走不动，
+    // 短到不足一毫秒就停在原地了。三个“最窄”里最小的那个除以速度，不到 SIZES_BLOCK_MIN_S 秒的不许
+    const narrowest = Math.min(units[0], units[1], units[3]);
+    if (out.length === 0 && narrowest / pace < SIZES_BLOCK_MIN_S) zero('sizes.pace', `最窄的一段（${narrowest} 个单位）照每秒 ${pace} 个单位播放，走完不到 ${SIZES_BLOCK_MIN_S} 秒：播放时一帧最多走最窄的一段那么远，这么短圆钮走不动。把 sizes.units 里的三个“最窄”放宽，或者把 sizes.pace 改小`);
   }
   for (const [key, written] of Object.entries(itinerary.legend ?? {})) if ((written ?? '').trim() === '') zero(`legend.${key}`, '写了就不能是空的');
   const moment = (value: ItineraryMoment, field: string): void => {

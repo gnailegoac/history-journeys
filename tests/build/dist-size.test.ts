@@ -381,6 +381,8 @@ describe('内容的清单', () => {
       ...Object.keys(import.meta.glob('/content/figures/*/stills/*.json')),
       ...Object.keys(import.meta.glob('/content/figures/*/baked/*.json')),
       ...Object.keys(import.meta.glob('/content/figures/*/itinerary.json')),
+      // 2026-11-30 添的一种：每位人物时间轴用的那一份行迹（它里面有什么、多大，“时间轴的那一块”的后一条查）
+      ...Object.keys(import.meta.glob('/content/figures/*/itinerary.bar.json')),
     ].map((path) => path.slice(1));
     expect(globbed.length).toBeGreaterThan(10);
     for (const key of globbed) {
@@ -450,25 +452,45 @@ describe('另一种题签（平着的纸条）的那一块', () => {
 
 // 时间轴的那一块的后一条（和上面那一组同名：这一条的名字照旧）
 describe('时间轴的那一块', () => {
-  it('时间轴上固定的字在时间轴的那一块里，不在页面的程序里；每位人物时间轴用的那一份行迹也只在那一块里', () => {
+  // 2026-11-30 以前这一条的名字是“时间轴上固定的字在时间轴的那一块里，不在页面的程序里；每位人物时间轴用的那一份行迹也只在那一块里”：
+  // 那时每位人物的那一份都打在时间轴的那一块里。现在一位人物的那一份是他自己的一小块（栏里摆上他的全程沙盘才取，同时间轴的那一块一起取），
+  // 时间轴的那一块里一句也没有；“页面的程序里一句也没有”照旧查，“每一句都在该在的那一块里”查的是他自己的那一小块。
+  it(`时间轴上固定的字在时间轴的那一块里，不在页面的程序里；每位人物时间轴用的那一份行迹是他自己的一小块——只有内容的清单那一块里列着它，里面是他的每一句，页面的程序、时间轴的那一块里一句也没有；每一小块压缩以后不超过 ${withCommas(SMALL_CHUNKS.made.max)} 字节（过了 ${withCommas(SMALL_CHUNKS.made.warnAbove)} 提醒），多大印出来`, () => {
     expect(existsSync(MANIFEST), '没有 dist/.vite/manifest.json：先运行 npm run build').toBe(true);
     const manifest = readManifest(new TextDecoder().decode(readFileSync(MANIFEST)));
     const read = (file: string): string => new TextDecoder().decode(readFileSync(new URL(file, DIST)));
     const page = staticClosure(manifest, PAGE_ENTRY).map((key) => read(manifest[key].file)).join(' ');
     const chunk = read(manifest[BAR_ENTRY].file);
+    const lists = read(manifest[LISTS_ENTRY].file);
     // 固定的字
     for (const word of [BAR_TEXT.play, BAR_TEXT.pause, BAR_TEXT.prev, BAR_TEXT.next, BAR_TEXT.note, BAR_TEXT.noteName, BAR_TEXT.enterName, BAR_TEXT.age]) {
       expect(page.includes(word), `“${word}”出现在页面一打开就下载的程序里：src/timebar/barText.ts 的字只许经 SANS_LABELS 那张表进页面的文件，那张表打包的时候是去掉的`).toBe(false);
       expect(chunk.includes(word), `“${word}”不在时间轴的那一块里`).toBe(true);
     }
-    // 每位人物的行迹：最前一个位置的那一句、每一段的第二行，都在那一块里，页面的程序里一句也没有
+    // 每位人物的行迹：他自己的一小块，用到时才下载，只有内容的清单那一块里列着它；最前一个位置的那一句、每一段的第二行都在这一小块里，
+    // 页面的程序、时间轴的那一块里一句也没有（时间轴的那一块不带哪一位人物的行迹：多一位人物，它不长）
     const bars = Object.entries(import.meta.glob<{ first: { says: string }; stretches: { id: string; says: string }[] }>('/content/figures/*/itinerary.bar.json', { import: 'default', eager: true }));
     expect(bars.length).toBeGreaterThan(0);
     for (const [path, made] of bars) {
+      const item = manifest[path.slice(1)];
+      expect(item, `构建清单里没有 ${path.slice(1)} 这一项：这位人物时间轴用的那一份行迹没有成为单独的一小块`).toBeDefined();
+      expect(item.isDynamicEntry, `${path} 的那一小块没有标成“用到时才下载”`).toBe(true);
+      const name = item.file.slice(item.file.lastIndexOf('/') + 1);
+      expect(lists.includes(name), `${path} 的那一小块没有列在内容的清单那一块里`).toBe(true);
+      expect(page.includes(name), `${path} 的那一小块列在了页面一打开就下载的程序里`).toBe(false);
+      expect(chunk.includes(name), `${path} 的那一小块列在了时间轴的那一块里`).toBe(false);
+      // 它自己什么也不引：要下载的只有它这一个文件
+      expect(staticClosure(manifest, path.slice(1))).toEqual([path.slice(1)]);
+      const own = read(item.file);
       for (const says of [made.first.says, ...made.stretches.map((stretch) => stretch.says)]) {
-        expect(page.includes(says), `${path} 里的“${says}”出现在页面一打开就下载的程序里：src/timebar/barData.ts 被页面的文件引了`).toBe(false);
-        expect(chunk.includes(says), `${path} 里的“${says}”不在时间轴的那一块里`).toBe(true);
+        expect(page.includes(says), `${path} 里的“${says}”出现在页面一打开就下载的程序里`).toBe(false);
+        expect(chunk.includes(says), `${path} 里的“${says}”出现在时间轴的那一块里：那一块不带哪一位人物的行迹`).toBe(false);
+        expect(own.includes(says), `${path} 里的“${says}”不在这位人物自己的那一小块里`).toBe(true);
       }
+      const report = smallChunkReport('made', gzipOnDisk(item.file), item.file);
+      console.log(`  ${path.slice(1)}：${report.lines.join('\n  ')}\n  栏里摆上这位人物的全程沙盘才下载，同时间轴的那一块一起取`);
+      for (const warn of report.warns) console.warn(`[check:size] 快到上限了：${warn}`);
+      expect(report.fails).toEqual([]);
     }
   });
 });

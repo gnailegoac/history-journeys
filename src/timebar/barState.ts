@@ -3,15 +3,19 @@
 //（真的页面上由 TimeBar.tsx 交真的，测试里交假的）。
 //
 // 镜头的规矩（时间轴从不直接同沙盘说话，只向沙盘栏报“该看哪一节”）：
-//   一段落在哪一站讲的年月里，就看全程沙盘上那一站的那一节；不在哪一站里的看头一节（全程）。
+//   一段落在哪一站讲的年月里，就看全程沙盘上那一站的那一节；不在哪一站里的看头一节（全程）；行迹里写了 wide 的一段
+//   （那一节装不下他）停着的时候也看全程。
 //   全程沙盘的一节只画到这一站为止的路；全程那一节画着所有的路。所以圆钮走出了摆着的那一节讲的年月，先叫沙盘退到全程，
 //   不让小像走在一条这一节没有画的路上；停下来以后再换到停下的那一节。
 //   拖：走出去的头一下报一次全程（摆着的就是全程、读者又自己动过镜头的，另按一下“回到全程”）；手不放不再报；放手报一次停下的那一节。
 //   按键：同拖一样，头一下走出去马上报全程；连着按不再报；最后一下以后 350 毫秒报停下的那一节。
 //   翻页键：往后到下一段的起头；往前先到这一段的起头，再按才到上一段的起头（“上一段”“下一段”两个按钮也一样）。
-//   播放：走到要换一节的地方先报那一节，钟停下来等沙盘栏摆好；等了 3 秒还没好，摆着的是全程、或者沙盘上本来没有小像，接着走，
+//   播放：只在圆钮走进另一截（挨着的、落在同一站讲的年月里的各段是一截）的那一下看要不要换——这一截播得满 PLAY_RUN_MIN_S 秒的
+//   看它那一站的那一节；不满的，行迹里这一截头一段的 playIn 写的那一站的那一节正摆着就不换，不然看全程；走出各站的年月看全程；
+//   一截里面从不换。要换的时候先报那一节，钟停下来等沙盘栏摆好；等了 3 秒还没好，摆着的是全程、或者沙盘上本来没有小像，接着走，
 //   不然停下。读者一碰（stop）就停，停了不自己再播。
-//   播放照钟走，不照画了几帧；只有两帧之间隔得比 PLAY_GAP_MAX_MS 还久的，那一帧只算这么久——圆钮一帧跨不过一整段，每一段都显示得出来。
+//   播放照钟走（每秒几个单位照行迹的 sizes.pace，没有写是 PLAY_UNITS_A_SECOND），不照画了几帧；只有两帧之间隔得比 gapMaxMs 给的那个数
+//   还久的，那一帧只算这么久——圆钮一帧跨不过一整段，每一段都显示得出来。
 // 没动过时间轴的不报：页面打开的时候同原来一模一样。
 
 import type { ItineraryBar } from '../domain/itinerary';
@@ -20,7 +24,7 @@ import type { BarScale } from './barScale';
 import type { BarStore } from './barStore';
 import { stretchIndexAt, stretchStart } from './barWhere';
 
-/** 播放的时候圆钮每秒走几个单位。 */
+/** 播放的时候圆钮每秒走几个单位（行迹没有写 sizes 的时候；写了的照它的 sizes.pace）。 */
 export const PLAY_UNITS_A_SECOND = 1.25;
 /**
  * 播放的时候，两帧之间隔得再久也只算这么久（毫秒）。设备画得慢、画面停住了一阵，下一帧要是照钟把这一阵全补上，圆钮一步就跨过一整段，
@@ -28,8 +32,17 @@ export const PLAY_UNITS_A_SECOND = 1.25;
  * 所以是 800 差一毫秒——隔得最久的一帧圆钮走 0.99875 个单位，比最窄的一段短，哪一段都跨不过去。
  * 正好 800 不行：那样的一帧圆钮落在两段的交界上，落在哪一边由小数的零头定，连着几帧都迟到的时候照样会跨过一段。
  * 两帧之间隔不到 0.8 秒的设备上，播放仍然照钟走，这个数用不上。
+ * 这是没有写 sizes 的行迹（最窄的一段 1 个单位，每秒 1.25 个单位）的数；程序用的那一个是照每一份行迹算的（下面的 gapMaxMs），
+ * 没有写 sizes 的算出来就是它。
  */
 export const PLAY_GAP_MAX_MS = 799;
+/**
+ * 这一份行迹播放的时候，两帧之间隔得再久也只算多久（毫秒）：轴上最窄的一段照每秒 pace 个单位走完要的时间，少一毫秒
+ *（道理见上面那一条）。最窄的一段、每秒走多少都是照行迹来的，这个数也就跟着行迹。
+ */
+export function gapMaxMs(scale: Pick<BarScale, 'least'>, pace: number): number {
+  return (scale.least * 1000) / pace - 1;
+}
 /** 最后一下按键以后过这么久（毫秒），算停了手。 */
 export const KEYS_REST_MS = 350;
 /** 播放到要换一节的地方，最多等沙盘栏这么久（毫秒）。 */
@@ -73,6 +86,9 @@ export const BAR_KEYS: readonly string[] = ['ArrowRight', 'ArrowUp', 'ArrowLeft'
 
 export interface BarControl {
   scale: BarScale;
+  /** 播放的时候圆钮每秒走几个单位；两帧之间隔得再久也只算多久（毫秒）。都是照这一份行迹定的。 */
+  pace: number;
+  gapMax: number;
   /** 手指按在轴上的第 units 个单位（也是拖的开头）。 */
   press(units: number): void;
   /** 手指拖到了第 units 个单位。 */
@@ -99,11 +115,22 @@ export interface BarSection {
   stop?: string;
 }
 
-/** 第 day 天落在行迹的哪一段，这一段该看全程沙盘的哪一节（标题）。 */
-export function sectionAt(bar: ItineraryBar, sections: readonly BarSection[], day: number): string {
-  const group = bar.stretches[stretchIndexAt(bar, day)].group;
-  return (sections.find((section) => group !== undefined && section.stop === group) ?? sections[0]).heading;
+/** 讲 stop 这一站的那一节的标题；没有这样的一节（或者 stop 没有给）是头一节：全程。 */
+function headingOf(sections: readonly BarSection[], stop: string | undefined): string {
+  return (sections.find((section) => stop !== undefined && section.stop === stop) ?? sections[0]).heading;
 }
+
+/**
+ * 第 day 天落在行迹的哪一段，停在这一段的时候该看全程沙盘的哪一节（标题）：这一段落在哪一站讲的年月里，就是那一站的那一节；
+ * 不在哪一站里的，和写了 wide 的一段（那一节装不下他），是头一节（全程）。
+ */
+export function sectionAt(bar: ItineraryBar, sections: readonly BarSection[], day: number): string {
+  const stretch = bar.stretches[stretchIndexAt(bar, day)];
+  return headingOf(sections, stretch.wide ? undefined : stretch.group);
+}
+
+/** 播放的时候，一截要播得满这么多秒才换到它那一站的那一节；不满的看那一截头一段的 playIn。 */
+export const PLAY_RUN_MIN_S = 5;
 
 /** 左右键走一下以后是第几天：这一段的八分之一；走到这一段的头，再走就是下一段（上一段）的八分之一。direction 是 1（往后）、-1（往前）。 */
 export function keyStep(bar: ItineraryBar, day: number, direction: 1 | -1): number {
@@ -139,8 +166,36 @@ export function stretchStep(bar: ItineraryBar, day: number, direction: 1 | -1): 
 /** 接上一条时间轴。sections 是全程沙盘的各节（头一节是全程）；store 是记着日子的那一份。 */
 export function barControl(bar: ItineraryBar, sections: readonly BarSection[], store: BarStore, env: BarEnv): BarControl {
   const scale = barScale(bar);
+  const pace = bar.sizes?.pace ?? PLAY_UNITS_A_SECOND;
+  const gapMax = gapMaxMs(scale, pace);
   const whole = sections[0].heading;
   const sectionOf = (day: number): string => sectionAt(bar, sections, day);
+  /**
+   * 每一段在第几截里（挨着的、落在同一站讲的年月里的各段是一截；不在哪一站里的是 -1），和每一截从第几段起、一共几个单位。
+   * 播放只在圆钮走进另一截的时候换镜头。
+   */
+  const runOf: number[] = [];
+  const runs: { first: number; units: number }[] = [];
+  scale.blocks.forEach((block, i) => {
+    if (block.group === undefined) runOf.push(-1);
+    else {
+      if (i === 0 || scale.blocks[i - 1].group !== block.group) runs.push({ first: i, units: 0 });
+      runs[runs.length - 1].units += block.u1 - block.u0;
+      runOf.push(runs.length - 1);
+    }
+  });
+  /**
+   * 播放走进第 index 段所在的那一截的时候该看哪一节；shown 是现在摆着的（上一回报的）那一节。
+   * 不在哪一站里的看全程；这一截播得满 PLAY_RUN_MIN_S 秒的看它那一站的那一节；不满的，这一截头一段的 playIn 写的那一站的那一节正摆着就不换，
+   * 不然看全程。写了 wide 的一段在这里不另算：一截里面播放不换镜头。
+   */
+  const playWants = (index: number, shown: string): string => {
+    const run = runs[runOf[index]];
+    if (!run) return whole;
+    if (run.units / pace >= PLAY_RUN_MIN_S) return headingOf(sections, bar.stretches[index].group);
+    const keep = bar.stretches[run.first].playIn;
+    return keep !== undefined && keep !== 'whole' && headingOf(sections, keep) === shown ? shown : whole;
+  };
 
   /** 这一回拖（这一串按键）里，已经叫沙盘退到过全程了。 */
   let backedOut = false;
@@ -152,7 +207,7 @@ export function barControl(bar: ItineraryBar, sections: readonly BarSection[], s
    * 那就落回上一段去了（又报一次上一节，沙盘来回换）：不许比它靠前。
    * last 是上一帧的那一刻：这一帧同它隔得比 PLAY_GAP_MAX_MS 久的，多出来的那一截记进 held（不算走过的）。
    */
-  let play: { from: number; started: number; held: number; hold: { section: string; since: number } | null; told: string; frame: number | null; least: number; last: number } | null = null;
+  let play: { from: number; started: number; held: number; hold: { section: string; since: number } | null; told: string; run: number; frame: number | null; least: number; last: number } | null = null;
 
   /** 圆钮走出了摆着的那一节讲的年月：叫沙盘退到全程（一回只叫一次）。 */
   const backOut = (day: number): void => {
@@ -195,8 +250,8 @@ export function barControl(bar: ItineraryBar, sections: readonly BarSection[], s
     if (!play) return;
     play.frame = null;
     const now = env.now();
-    // 这一帧来得太迟：只算 PLAY_GAP_MAX_MS，多出来的不算走过的（等沙盘栏的那一阵另有 hold 记着，不在这里算）
-    if (!play.hold && now - play.last > PLAY_GAP_MAX_MS) play.held += now - play.last - PLAY_GAP_MAX_MS;
+    // 这一帧来得太迟：只算 gapMax，多出来的不算走过的（等沙盘栏的那一阵另有 hold 记着，不在这里算）
+    if (!play.hold && now - play.last > gapMax) play.held += now - play.last - gapMax;
     play.last = now;
     if (play.hold) {
       const { section, figure } = env.pane();
@@ -215,23 +270,27 @@ export function barControl(bar: ItineraryBar, sections: readonly BarSection[], s
       }
     }
     if (!play.hold) {
-      const units = Math.max(play.least, play.from + (PLAY_UNITS_A_SECOND * (now - play.started - play.held)) / 1000);
+      const units = Math.max(play.least, play.from + (pace * (now - play.started - play.held)) / 1000);
       if (units >= scale.total) {
         store.set({ day: scale.lastDay });
         halt(true);
         return;
       }
       let day = dayAt(scale, units);
-      const wanted = sectionOf(day);
+      const index = stretchIndexAt(bar, day);
+      // 只在走进另一截（或者走出各站的年月）的那一下看要不要换；刚按“播放”的那一下，圆钮所在的那一截也算刚走进
+      const entered = runOf[index] !== play.run;
+      play.run = runOf[index];
+      const wanted = entered ? playWants(index, play.told) : play.told;
       if (wanted !== play.told) {
-        // 走进了要换一节的一段：报那一节，等沙盘栏摆好
+        // 走进了要换一节的一截：报那一节，等沙盘栏摆好
         play.told = wanted;
         env.goal(wanted);
         if (env.pane().section !== wanted) {
           // 等的时候圆钮停在这一段的起头（刚按“播放”就要换的，停在原处）；钟拨回到那里，摆好了从那里接着走
-          const wait = Math.max(stretchStart(bar, stretchIndexAt(bar, day)), Math.min(store.get().day, day));
+          const wait = Math.max(stretchStart(bar, index), Math.min(store.get().day, day));
           play.least = unitsAt(scale, wait);
-          play.held += ((unitsAt(scale, day) - play.least) * 1000) / PLAY_UNITS_A_SECOND;
+          play.held += ((unitsAt(scale, day) - play.least) * 1000) / pace;
           day = wait;
           play.hold = { section: wanted, since: now };
         }
@@ -243,6 +302,8 @@ export function barControl(bar: ItineraryBar, sections: readonly BarSection[], s
 
   return {
     scale,
+    pace,
+    gapMax,
     press(units) {
       take();
       dragging = true;
@@ -288,7 +349,7 @@ export function barControl(bar: ItineraryBar, sections: readonly BarSection[], s
       const day = store.get().day >= scale.lastDay ? 0 : store.get().day;
       const now = env.now();
       // 摆着的那一节算已经报过：这一段就该看它的，不再报
-      play = { from: unitsAt(scale, day), started: now, held: 0, hold: null, told: env.pane().section ?? '', frame: null, least: unitsAt(scale, day), last: now };
+      play = { from: unitsAt(scale, day), started: now, held: 0, hold: null, told: env.pane().section ?? '', run: -2, frame: null, least: unitsAt(scale, day), last: now };
       store.set({ day, used: true, rest: false, playing: true });
       tick();
     },

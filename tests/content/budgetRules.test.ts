@@ -36,6 +36,10 @@ import {
   psnrTooLow,
   BAR_GZIP_MAX,
   BAR_GZIP_WARN,
+  BAR_PROGRAM_MEASURED,
+  MADE_GZIP_MAX,
+  MADE_GZIP_WARN,
+  MADE_MEASURED,
   DEBUG_LINE_ENTRY,
   DIVE_ENTRY,
   STILL_ENTRY,
@@ -558,9 +562,15 @@ describe('只有全程沙盘用的样式：清单里只有那一半，没有整�
 });
 
 describe('自己有上限的两小块：内容的清单那一块，时间轴的那一块', () => {
-  it('上限是这几个数：内容的清单那一块 4,000 字节（过了 3,500 提醒），时间轴的那一块 17,000 字节（过了 16,000 提醒）', () => {
+  // 2026-11-30 以前这一条的名字末尾是“时间轴的那一块 17,000 字节（过了 16,000 提醒）”：那时那一块里带着一位人物的行迹（量到 15,027）。
+  // 行迹搬出去以后上限往下重定，只管程序：量到的 8,607 加一成、往上取到整五百。内容的清单那一块的两个数没有动。
+  it('上限是这几个数：内容的清单那一块 4,000 字节（过了 3,500 提醒），时间轴的那一块 9,500 字节（过了 9,000 提醒）——量到的程序 8,607 加一成、往上取到整五百，比原来带着行迹时的 17,000 低', () => {
     expect([LISTS_GZIP_MAX, LISTS_GZIP_WARN]).toEqual([4_000, 3_500]);
-    expect([BAR_GZIP_MAX, BAR_GZIP_WARN]).toEqual([17_000, 16_000]);
+    expect([BAR_GZIP_MAX, BAR_GZIP_WARN]).toEqual([9_500, 9_000]);
+    expect(BAR_PROGRAM_MEASURED).toBe(8_607);
+    expect(Math.ceil((BAR_PROGRAM_MEASURED * 1.1) / 500) * 500).toBe(BAR_GZIP_MAX);
+    expect(BAR_GZIP_MAX).toBeLessThan(17_000);
+    expect(BAR_GZIP_WARN).toBe(BAR_GZIP_MAX - 500);
     expect(SMALL_CHUNKS.lists).toEqual({ what: '内容的清单那一块（压缩以后）', max: LISTS_GZIP_MAX, warnAbove: LISTS_GZIP_WARN });
     expect(SMALL_CHUNKS.bar).toEqual({ what: '时间轴的那一块（压缩以后）', max: BAR_GZIP_MAX, warnAbove: BAR_GZIP_WARN });
   });
@@ -574,13 +584,36 @@ describe('自己有上限的两小块：内容的清单那一块，时间轴的�
     expect(smallChunkReport('lists', 4_001, 'a.js')).toMatchObject({ fails: ['内容的清单那一块（压缩以后）有 4,001 字节，超过了上限 4,000'], warns: [] });
   });
 
-  it('时间轴的那一块：定这个数的时候那么大（15,027 字节）合格、不提醒；过了 16,000 提醒；正好 17,000 合格，多一个字节不合格', () => {
-    const now = smallChunkReport('bar', 15_027, 'assets/TimeBar-x.js');
-    expect(now).toEqual({ lines: ['时间轴的那一块（压缩以后）：15,027 字节，上限 17,000（用了 88%）　assets/TimeBar-x.js'], fails: [], warns: [] });
-    expect(smallChunkReport('bar', 16_000, 'a.js').warns).toEqual([]);
-    expect(smallChunkReport('bar', 16_001, 'a.js')).toMatchObject({ fails: [], warns: ['时间轴的那一块（压缩以后）有 16,001 字节，快到上限 17,000 了（过了 16,000 就提醒）'] });
-    expect(smallChunkReport('bar', 17_000, 'a.js').fails).toEqual([]);
-    expect(smallChunkReport('bar', 17_001, 'a.js')).toMatchObject({ fails: ['时间轴的那一块（压缩以后）有 17,001 字节，超过了上限 17,000'], warns: [] });
+  // 2026-11-30 以前这一条的名字是“时间轴的那一块：定这个数的时候那么大（15,027 字节）合格、不提醒；过了 16,000 提醒；正好 17,000 合格，
+  // 多一个字节不合格”：查法一样，数是往下重定以后的；原来带着行迹时那么大（15,027）现在不合格。
+  it('时间轴的那一块：定这个数的时候那么大（8,607 字节）合格、不提醒；过了 9,000 提醒；正好 9,500 合格，多一个字节不合格；原来带着一位人物的行迹时那么大（15,027 字节）现在不合格', () => {
+    const now = smallChunkReport('bar', 8_607, 'assets/TimeBar-x.js');
+    expect(now).toEqual({ lines: ['时间轴的那一块（压缩以后）：8,607 字节，上限 9,500（用了 91%）　assets/TimeBar-x.js'], fails: [], warns: [] });
+    expect(smallChunkReport('bar', 9_000, 'a.js').warns).toEqual([]);
+    expect(smallChunkReport('bar', 9_001, 'a.js')).toMatchObject({ fails: [], warns: ['时间轴的那一块（压缩以后）有 9,001 字节，快到上限 9,500 了（过了 9,000 就提醒）'] });
+    expect(smallChunkReport('bar', 9_500, 'a.js').fails).toEqual([]);
+    expect(smallChunkReport('bar', 9_501, 'a.js')).toMatchObject({ fails: ['时间轴的那一块（压缩以后）有 9,501 字节，超过了上限 9,500'], warns: [] });
+    expect(smallChunkReport('bar', 15_027, 'a.js').fails).toEqual(['时间轴的那一块（压缩以后）有 15,027 字节，超过了上限 9,500']);
+  });
+});
+
+// 2026-11-30 添的第四小块：每位人物时间轴用的那一份行迹从时间轴的那一块里搬出来，一位人物一块（上面两组的名字照旧）
+describe('自己有上限的第四种小块：一位人物时间轴用的那一份行迹', () => {
+  it('上限是这两个数：30,000 字节（过了 29,000 提醒）——量到的段数最多的一份 27,298 加一成，取到整一千', () => {
+    expect([MADE_GZIP_MAX, MADE_GZIP_WARN]).toEqual([30_000, 29_000]);
+    expect(MADE_MEASURED).toBe(27_298);
+    expect(Math.round((MADE_MEASURED * 1.1) / 1000) * 1000).toBe(MADE_GZIP_MAX);
+    expect(MADE_GZIP_WARN).toBe(MADE_GZIP_MAX - 1000);
+    expect(SMALL_CHUNKS.made).toEqual({ what: '这位人物时间轴用的那一份行迹（压缩以后）', max: MADE_GZIP_MAX, warnAbove: MADE_GZIP_WARN });
+  });
+
+  it('定这个数的时候那么大（27,298 字节）合格、不提醒，苏轼的那一份（7,311 字节）也是；过了 29,000 提醒；正好 30,000 合格，多一个字节不合格', () => {
+    expect(smallChunkReport('made', 27_298, 'assets/itinerary.bar-x.js')).toEqual({ lines: ['这位人物时间轴用的那一份行迹（压缩以后）：27,298 字节，上限 30,000（用了 91%）　assets/itinerary.bar-x.js'], fails: [], warns: [] });
+    expect(smallChunkReport('made', 7_311, 'a.js')).toMatchObject({ fails: [], warns: [] });
+    expect(smallChunkReport('made', 29_000, 'a.js').warns).toEqual([]);
+    expect(smallChunkReport('made', 29_001, 'a.js')).toMatchObject({ fails: [], warns: ['这位人物时间轴用的那一份行迹（压缩以后）有 29,001 字节，快到上限 30,000 了（过了 29,000 就提醒）'] });
+    expect(smallChunkReport('made', 30_000, 'a.js').fails).toEqual([]);
+    expect(smallChunkReport('made', 30_001, 'a.js')).toMatchObject({ fails: ['这位人物时间轴用的那一份行迹（压缩以后）有 30,001 字节，超过了上限 30,000'], warns: [] });
   });
 });
 

@@ -11,9 +11,10 @@ import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
 import { ROUTE_SPOT_CLEAR_DEFAULT_KM, ROUTE_SPOT_CLEAR_KM, routeSpotClearKm } from '../stage/support/routeFacts';
 import { PLACING_SHARED_PERIOD, PLACING_SQUEEZED, PLACING_TWO_PERIODS, barText, gregorianIso, projectItinerary } from '../support/itineraryTool';
-import { FIRST_SAYS_MAX, GREGORIAN_LABEL_MAX, GREGORIAN_SAYS_MAX, dayNumbers, feastDays, formProblems, hasMonth, hasYear, shortenings, timeProblem, widthOf } from './itineraryGregorian';
+import { FIRST_SAYS_MAX, GREGORIAN_LABEL_MAX, GREGORIAN_SAYS_MAX, SIZES_BLOCK_MIN_S, dayNumbers, feastDays, formProblems, hasMonth, hasYear, shortenings, timeProblem, widthOf } from './itineraryGregorian';
 import {
   DATINGS,
+  BAR_RUNS_MAX,
   LABEL_IN_GROUP_MAX,
   LABEL_MAX,
   SAYS_MAX,
@@ -214,6 +215,12 @@ describe('格式：新添的字段只有写了 dating: "gregorian" 的文件才�
     expect(shape((data) => delete data.legend)).toEqual([]);
     expect(shape((data) => ((data.sizes as Record<string, unknown>).units = [1, 2, 3]))).toEqual([said('sizes.units：应该是五个大于 0 的数')]);
     expect(shape((data) => ((data.sizes as Record<string, unknown>).pace = 0))).toEqual([said('sizes.pace：应该是一个大于 0 的数')]);
+    // 最窄的一段照写的速度播放，走完不到十分之一秒的不许（样本最窄的一段是 1 个单位：每秒 10 个单位正好十分之一秒，许；11 个不许）
+    expect(SIZES_BLOCK_MIN_S).toBe(0.1);
+    expect(Math.min(...[0, 1, 3].map((k) => GOOD.sizes!.units[k]))).toBe(1);
+    expect(shape((data) => ((data.sizes as Record<string, unknown>).pace = 10))).toEqual([]);
+    expect(shape((data) => ((data.sizes as Record<string, unknown>).pace = 11))).toEqual([said('sizes.pace：最窄的一段（1 个单位）照每秒 11 个单位播放，走完不到 0.1 秒')]);
+    expect(shape((data) => ((data.sizes as Record<string, unknown>).units = [1.25, 0.002, 3, 1, 1.25]))).toEqual([said('sizes.pace：最窄的一段（0.002 个单位）照每秒 2.5 个单位播放，走完不到 0.1 秒')]);
     expect(shape((data) => delete (data.sizes as Record<string, unknown>).band)).toEqual([said('sizes.band：缺少这个字段')]);
     expect(shape((data) => ((data.legend as Record<string, unknown>).weather = '晴'))).toEqual([said('legend.weather：不认识这个字段')]);
     expect(shape((data) => ((data.legend as Record<string, unknown>).ages = ' '))).toEqual([said('legend.ages：写了就不能是空的')]);
@@ -756,6 +763,12 @@ describe('规则 22 七 站：照一截一截查', () => {
 
   it('有一截里没有住在这一站的一段：通不过', () => {
     expect(stops((copy) => (stretch(copy, 's06').stopYearsOf = 'chou'))).toEqual(['落在“chou”这一站讲的年月里的各段分成了 2 截，其中一截（s06）里没有住在这一站的一段：每一截连着的里面，至少一段是住在这一站的']);
+  });
+
+  it('各站的截数加起来有个上限（十六截）：样本是三截（子城两截、丑泉一截），上限是三通过，是二通不过', () => {
+    expect(BAR_RUNS_MAX).toBe(16);
+    expect(checkItineraryStops(changed(() => {}), FILE, FIGURE, 3)).toEqual([]);
+    expect(checkItineraryStops(changed(() => {}), FILE, FIGURE, 2).map((v) => v.problem)).toEqual(['各站讲的年月一共分成了 3 截，最多 2 截：时间轴给每一截挑圆点摆在哪，是把取法一种一种试的，截数再多就算得慢了']);
   });
 
   it('住在这一站的各段碰到的公历年，都在这一站发布的年份里面', () => {

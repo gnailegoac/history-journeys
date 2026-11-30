@@ -82,11 +82,25 @@ export const STYLE_GZIP_WARN = 13_000;
 export const LISTS_GZIP_MAX = 4_000;
 export const LISTS_GZIP_WARN = 3_500;
 /**
- * 时间轴的那一块（BAR_ENTRY）压缩以后最大多少字节；过了多少提醒一句。它里面带着每位有行迹的人物时间轴用的那一份行迹（itinerary.bar.json），
- * 多一位有行迹的人物就长一截：2026-11-27 定这个数的时候量到 15,027 字节（一位人物的行迹）。
+ * 时间轴的那一块（BAR_ENTRY）压缩以后最大多少字节；过了多少提醒一句。它里面只有程序：哪一位人物的行迹都不在里面（2026-11-30 起，
+ * 每位人物时间轴用的那一份行迹是他自己的一小块，见下面的 MADE_GZIP_MAX），多一位人物它不长。
+ * 2026-11-27 定的数是 17,000（过了 16,000 提醒），那时它带着一位人物的行迹，量到 15,027 字节。2026-11-30 把行迹搬出去以后往下重定：
+ * 那一天量到的程序是 BAR_PROGRAM_MEASURED 字节（行迹刚搬出去的时候是 7,371；学会一站分几截、照行迹自己的数排、另一种画法、
+ * 公历的第一行、“图例”里行迹自己的句子、播放时换不换镜头以后是这个数），上限是它加一成、往上取到整五百；提醒的线在上限下面五百。
+ * 到了提醒的线先想程序里什么可以不要，不抬上限。
  */
-export const BAR_GZIP_MAX = 17_000;
-export const BAR_GZIP_WARN = 16_000;
+export const BAR_PROGRAM_MEASURED = 8_607;
+export const BAR_GZIP_MAX = 9_500;
+export const BAR_GZIP_WARN = 9_000;
+/**
+ * 一位人物时间轴用的那一份行迹（itinerary.bar.json）那一小块压缩以后最大多少字节；过了多少提醒一句。一位人物一块，各查各的。
+ * 2026-11-30 定这个数的时候量的是段数最多的一份（二百七十六段，还没有进仓库：在仓库外面照同样的办法构建出来量的），MADE_MEASURED 字节；
+ * 上限是它加一成（差两千七百来个字节）、取到整一千；提醒的线在上限下面一千。苏轼的那一份（六十一段）是 7,311 字节。
+ * 到了提醒的线先看那一份里什么是时间轴用不着的（说不准的话最占地方），不抬上限。
+ */
+export const MADE_MEASURED = 27_298;
+export const MADE_GZIP_MAX = 30_000;
+export const MADE_GZIP_WARN = 29_000;
 /**
  * 定格图的沙盘那一块（STILL_ENTRY）压缩以后最大多少字节；过了多少提醒一句。有沙盘栏的页面一打开就去要它（和内容的清单同时要）。
  * 2026-11-28 把它从页面的程序里搬出来、定这个数的时候量到 4,073 字节；上限照页面的程序那一条的规矩定：
@@ -475,10 +489,11 @@ export function programReport(sizes: ProgramSizes, distBytes: number): SizeRepor
   return report;
 }
 
-/** 自己有上限的几小块：内容的清单那一块，时间轴的那一块，定格图的沙盘那一块（2026-11-28 添的）。 */
+/** 自己有上限的几小块：内容的清单那一块，时间轴的那一块，定格图的沙盘那一块（2026-11-28 添的），一位人物时间轴用的那一份行迹（2026-11-30 添的）。 */
 export const SMALL_CHUNKS = {
   lists: { what: '内容的清单那一块（压缩以后）', max: LISTS_GZIP_MAX, warnAbove: LISTS_GZIP_WARN },
   bar: { what: '时间轴的那一块（压缩以后）', max: BAR_GZIP_MAX, warnAbove: BAR_GZIP_WARN },
+  made: { what: '这位人物时间轴用的那一份行迹（压缩以后）', max: MADE_GZIP_MAX, warnAbove: MADE_GZIP_WARN },
   still: { what: '定格图的沙盘那一块（压缩以后）', max: STILL_GZIP_MAX, warnAbove: STILL_GZIP_WARN },
 } as const;
 

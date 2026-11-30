@@ -3,7 +3,7 @@
 // 每位人物别的文件列在另一小块里（contentLists.ts），用 loadLists 取。
 
 import { annotate, parseBody } from './body';
-import type { ItinerarySource } from './itinerary';
+import type { ItineraryBar, ItinerarySource } from './itinerary';
 import type { Figure, FigureCard, StopContent } from './types';
 
 const ROOT = '/content/figures';
@@ -15,10 +15,19 @@ const figureFiles = import.meta.glob<Figure>('/content/figures/*/figure.json', {
  * 内容的清单（每位人物的每个文件怎么读，和沙盘用到的文件的网址）。第一次叫它时才下载；正在取、取到了的，再叫给的是同一份；
  * 没取到的话，下一次叫它再取。页面的程序一开始跑就叫一次（src/main.tsx），读一站、读一座沙盘的时候它多半已经到了。
  */
-export const loadLists = () => import('./contentLists').then((lists) => (arrived = lists));
+export const loadLists = () =>
+  import('./contentLists').then((lists) => {
+    arrived = lists;
+    // 清单还没到的时候有人要先取哪位人物时间轴用的那一份行迹（warmItineraryBar）：现在去要
+    for (const figureId of [...early]) warmItineraryBar(figureId);
+    return lists;
+  });
 
 /** 内容的清单到了以后记在这里：有一处要当场知道它到没到、里面有什么（lacksItinerary），不能等。 */
 let arrived: typeof import('./contentLists') | undefined;
+
+/** 清单还没到的时候说了要先取行迹的那几位人物：清单一到就去要（清单不为这个去取——谁也没要过清单的时候，这里等着）。 */
+const early = new Set<string>();
 
 /**
  * 这位人物没有行迹（content/figures/<人物>/ 里没有 itinerary.json）。当场答，不等、不另取什么：照内容的清单答，
@@ -57,6 +66,29 @@ export async function loadStop(figureId: string, stopId: string): Promise<StopCo
     }),
   );
   return { ...extras, sections, imageUrls };
+}
+
+/**
+ * 这位人物时间轴用的那一份行迹（itinerary.bar.json，工具做的）；这位人物没有行迹时是 null。
+ * 沙盘栏摆上他的全程沙盘的时候，同时间轴的那一段程序一起取（src/ui/StagePane.tsx 的 BarBand）；带时间轴的那一栏要摆他的全程沙盘、
+ * 沙盘的数据还在读的时候已经先要过一遍（下面的 warmItineraryBar）：在路上的、到了的，再叫给的是同一份，不另取。
+ */
+export async function loadItineraryBar(figureId: string): Promise<ItineraryBar | null> {
+  // 清单已经在手上的（摆上全程沙盘的时候总是在的）不再等一下：他的那一份行迹同时间轴的那一段程序是同一刻去要的
+  const load = (arrived ?? (await loadLists())).itineraryBars[`${ROOT}/${figureId}/itinerary.bar.json`];
+  return load ? await load() : null;
+}
+
+/**
+ * 先把这位人物时间轴用的那一份行迹要来：人物页、首页一知道栏里要摆谁的全程沙盘就叫（那时沙盘的数据还在读，时间轴的那一段程序还没去取）。
+ * 这样时间轴摆上的时候，等的只有那一段程序，同行迹还打在那一段程序里的时候一样；这一小块也不同沙盘的头一张图片挤在同一刻去要。
+ * 没取到不说什么：时间轴摆上的时候照样再要一遍（loadItineraryBar），那一回没取到才说。没有行迹的人物什么也不取。
+ * 内容的清单还没到的时候先记着，清单一到就要（它自己不去取清单：页面的程序一开始跑就取过了）。
+ */
+export function warmItineraryBar(figureId: string): void {
+  if (!arrived) return void early.add(figureId);
+  early.delete(figureId);
+  void loadItineraryBar(figureId).catch(() => {});
 }
 
 /** 这位人物的行迹的出处（手写的那一份行迹里的 sources，照文件里的先后）；这位人物没有行迹时是空的。 */

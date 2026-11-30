@@ -204,10 +204,12 @@
    （就是原来那 1px 的边，算在按钮的大小里），底下一点影子——只是小，圆角也小一号，字是墨蓝的黑体：
    看得出是能按的东西，不是一枚小标签（小标签只有一圈线，没有底，没有影子）。
    看着小（22px、20px 高），能点的地方有 44px 高，由各自的 ::after 撑出来。 */
+/* 行迹写了 sizes.steps 的时间轴上，第一行的“上一段”“下一段”两块（.bar-hop）也是这个样子。 */
 .stage-notice-button,
 .stage-note-button,
 .bar-note,
-.bar-enter {
+.bar-enter,
+.bar-hop {
   position: relative;
   flex: none;
   border: 1px solid var(--color-plate-edge);
@@ -414,7 +416,8 @@
 .stage-notice-button:active,
 .stage-note-button:active,
 .bar-note:active,
-.bar-enter:active {
+.bar-enter:active,
+.bar-hop:active {
   color: var(--color-accent);
   background-color: var(--color-paper-note);
 }

@@ -3,7 +3,8 @@
 //   只从 react 直接引钩子，不引 src/app/、src/ui/ 里的东西（引了，打包的工具会把 React 的核心从页面的程序里单拆出去）；
 //   自己不写动态 import；颜色和字号都在 src/styles/timebar.css，这里只算位置。
 //
-// 照行迹（./barData.ts）画出第一行（哪一年、虚岁多少、在哪）、第二行（这一段知道些什么）和那一条轴；圆钮停在一个日子上，
+// 照行迹（这位人物时间轴用的那一份，沙盘栏取来交进来的；这个文件夹里不带哪一位人物的行迹）画出第一行（哪一年、几岁、在哪）、
+// 第二行（这一段知道些什么）和那一条轴；圆钮停在一个日子上，
 // 沙盘上的小像站到那一天他在的地方。读者拖圆钮、按在轴上、用键盘走、按“播放”，圆钮跟着走，两行字和小像马上跟着换；
 // 日子记在 ./barStore.ts 的那一份里（读者还没动过时间轴的时候，地址里 ?bar= 给了哪一天就从那一天起；动过以后、和没给的时候，
 // 从记着的那一天起，头一回是出生的那一天）；怎么走、什么时候叫沙盘栏换小节，在 ./barState.ts。
@@ -12,6 +13,9 @@
 // 点栏里的哪一个按钮或者链接、在栏里按键、网页转到后台、栏收起来、沙盘的画面断了、镜头往一站潜下去——停了不自己再播。
 // 播放到另一站讲的年月里，给读屏报一句是哪一年、在哪（开始和停下的时候也各报一句）。
 // 系统设了“减少动态效果”：没有“播放”，轴的两头是“上一段”“下一段”，一下一段。
+// 行迹自己带着几样的（sizes、dating、legend、wide、playIn：段数多、一站讲的年月分成几截、公历纪日的行迹），照它们画、照它们走：
+// 每一段多宽、播放多快，轴的另一种画法（浅色的带子），“上一段”“下一段”什么时候都在第一行，公历的第一行，“图例”里它自己的句子
+//（docs/data-spec.md“时间轴照做出来的那一份做什么”）。一样也没有带的行迹，画出来的同原来一个样。
 //
 // 它不同沙盘说镜头的事，只向沙盘栏报“该看哪一节”（onGoal），再看沙盘栏写在自己身上的东西（data-stage-state、data-stage-section、
 // data-stage-picture、data-stage-dive）。小像经 slot.current.view?.placePiece?.() 摆到沙盘上：
@@ -29,8 +33,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import type { ItineraryBar } from '../domain/itinerary';
 import type { BarProps, PiecePlace, StopStageView } from '../stage/types';
 import { BarNote } from './BarNote';
-import { barFor } from './barData';
-import { barTicks, discAt, groupSpans, labelledTicks, squeezed, THIN_BLOCK_PX, unitsAt } from './barScale';
+import { awayBands, barDiscs, barTicks, groupSpans, labelledTicks, squeezed, THIN_BLOCK_PX, unitsAt } from './barScale';
 import type { BarBlock } from './barScale';
 import { BAR_KEYS, barControl } from './barState';
 import type { BarControl, BarKey, PaneReport } from './barState';
@@ -51,8 +54,8 @@ const STOPPERS = ['pointerdown', 'wheel', 'click', 'keydown'] as const;
 /** 这几个键只是挪焦点、配着别的键用，不算“碰了”。 */
 const QUIET_KEYS: readonly string[] = ['Tab', 'Shift', 'Control', 'Alt', 'Meta'];
 
-export function TimeBar({ table, marks, slot, onGoal }: BarProps) {
-  const bar = barFor(table.key);
+/** bar 是这位人物时间轴用的那一份行迹（沙盘栏同这一段程序一起取来的；这位人物没有行迹是 null：这一条空着）。 */
+export function TimeBar({ bar, table, marks, slot, onGoal }: BarProps & { bar: ItineraryBar | null }) {
   // 地址里的开关只在这一条摆上的时候读一次
   const [asked] = useState(() => barSwitch(window.location.search));
   if (!bar || !asked.on) return null;
@@ -235,9 +238,23 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
   const fit = barFit(box?.inner ?? 0);
   // 首页上（地址里“#/”后面是空的）栏够宽的时候，第一行最前面是人物的名字
   const onHome = window.location.hash.replace(/^#\/?/, '') === '';
-  const mark = stretch.group ? marks?.[stretch.group] : undefined;
+  // 进一站的入口：落在这一站讲的年月里的每一段都有；全程沙盘写了 roads.stopShows: "stop-years" 的（一站的年月里他常常不在这一站），
+  // 只在他住在这一站的一段上有
+  const mark = stretch.group && (table.scene.roads?.stopShows !== 'stop-years' || stretch.look === 'stop') ? marks?.[stretch.group] : undefined;
   const px = box ? box.track / scale.total : 0;
   const ticks = barTicks(bar, scale);
+  // 一截一截（一站讲的年月可以分成几截）：一截一道线，圆点照 barDiscs 摆。同一站的两截各有各的 key（照先后的号）
+  const runs = groupSpans(scale);
+  // 行迹自己带的几样（docs/data-spec.md“时间轴照做出来的那一份做什么”）：轴是不是那一种带浅色带子的画法
+  const band = bar.sizes?.band === true;
+  // “上一段”“下一段”是不是什么时候都有（没有写的：只有设了“减少动态效果”的时候有，在轴的两头）
+  const steps = bar.sizes?.steps === true;
+  // 进一站的入口（有的段上没有）。排在第一行的哪里：没有写 sizes.steps 的在“图例”后面；写了的在“上一段”“下一段”前面
+  const enter = mark && (
+    <a className={fit.roomy ? 'bar-enter' : 'bar-enter is-seal'} href={mark.href} aria-label={`${BAR_TEXT.enterName}${mark.title}`}>
+      {fit.roomy ? BAR_TEXT.enter(mark.label) : <span className={mark.written ? 'bar-disc' : 'bar-disc is-unwritten'}>{mark.label}</span>}
+    </a>
+  );
 
   /** 手指（鼠标）在轴上的哪一个单位（照画出来的那一截量；出了两头的算两头）。 */
   const unitsUnder = (event: ReactPointerEvent<HTMLDivElement>): number => {
@@ -271,7 +288,7 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
 
   return (
     <div
-      className={`bar${fit.roomy ? ' is-roomy' : ''}${calm ? ' is-calm' : ''}`}
+      className={`bar${fit.roomy ? ' is-roomy' : ''}${calm ? ' is-calm' : ''}${steps ? ' has-steps' : ''}`}
       data-bar-look={stretch.look}
       data-bar-stop={stretch.group}
       ref={root}
@@ -284,7 +301,7 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
         </button>
       )}
       <div className="bar-slide">
-        {calm && (
+        {calm && !steps && (
           <button type="button" className="stage-button bar-step" onClick={() => control.step(-1)}>
             {BAR_TEXT.prev}
           </button>
@@ -311,20 +328,23 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
               <>
                 <svg aria-hidden="true">
                   <line className="bar-rail" x1={0} x2={box.track} y1={BLOCK_BOTTOM + 0.5} y2={BLOCK_BOTTOM + 0.5} />
-                  {scale.blocks.map((block) => blockShape(block, px))}
-                  {scale.blocks.filter((block) => squeezed(block, px)).map((block) => squeezeMark(block, px))}
-                  {groupSpans(scale).map((span) => (
-                    <path key={span.stop} className="bar-span" d={`M${r(span.u0 * px + 0.5)} ${BLOCK_TOP}V${SPAN_Y}H${r(span.u1 * px - 0.5)}V${BLOCK_TOP}`} />
+                  {band
+                    ? // 行迹写了 sizes.band：两次住在站里之间的各段连成浅色的一条，只有住在站里的各段是格子；路、空格子都不单画
+                      [...awayBands(scale).map((away) => awayShape(away, px)), ...scale.blocks.filter((block) => block.look === 'stop').map((block) => blockShape(block, px))]
+                    : scale.blocks.map((block) => blockShape(block, px))}
+                  {scale.blocks.filter((block) => squeezed(block, px, band)).map((block) => squeezeMark(block, px))}
+                  {runs.map((span, i) => (
+                    <path key={i} className="bar-span" d={`M${r(span.u0 * px + 0.5)} ${BLOCK_TOP}V${SPAN_Y}H${r(span.u1 * px - 0.5)}V${BLOCK_TOP}`} />
                   ))}
                   {ticks.map((tick) => (
                     <line key={tick.year} className="bar-tick" x1={r(tick.u * px) + 0.5} x2={r(tick.u * px) + 0.5} y1={BLOCK_BOTTOM} y2={TICK_BOTTOM} />
                   ))}
                 </svg>
-                {groupSpans(scale).map((span) => {
-                  const stop = marks?.[span.stop];
+                {barDiscs(runs, px, box.track).map((disc) => {
+                  const stop = marks?.[disc.stop];
                   if (!stop) return null;
                   return (
-                    <span key={span.stop} className={stop.written ? 'bar-disc' : 'bar-disc is-unwritten'} style={{ left: r(discAt(span, px)) }} aria-hidden="true">
+                    <span key={disc.run} className={stop.written ? 'bar-disc' : 'bar-disc is-unwritten'} style={{ left: r(disc.x) }} aria-hidden="true">
                       {stop.label}
                     </span>
                   );
@@ -339,7 +359,7 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
             )}
           </div>
         </div>
-        {calm && (
+        {calm && !steps && (
           <button type="button" className="stage-button bar-step" onClick={() => control.step(1)}>
             {BAR_TEXT.next}
           </button>
@@ -348,17 +368,26 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
       <p className="bar-when">
         {fit.roomy && onHome && <span>{bar.name}</span>}
         <span>{words.year}</span>
-        {fit.age && <span>{words.age}</span>}
+        {fit.age && words.age && <span>{words.age}</span>}
         <span className="bar-label">{words.label}</span>
       </p>
+      {/* 行迹写了 sizes.steps 的，入口排在“上一段”“下一段”的前面（左边）：入口有时有、有时没有，它来了、走了，那两块和“图例”都不挪地方 */}
+      {steps && enter}
+      {steps && (
+        // 行迹写了 sizes.steps（段数多、格子窄，手指点不中一段）：“上一段”“下一段”什么时候都有，在第一行“图例”的左边
+        <span className="bar-hops">
+          <button type="button" className="bar-hop" onClick={() => control.step(-1)}>
+            {BAR_TEXT.prev}
+          </button>
+          <button type="button" className="bar-hop" onClick={() => control.step(1)}>
+            {BAR_TEXT.next}
+          </button>
+        </span>
+      )}
       <button type="button" ref={noteButton} className="bar-note" aria-expanded={noteOpen} aria-controls={noteOpen ? noteId : undefined} aria-label={BAR_TEXT.noteName} onClick={toggleNote}>
         {BAR_TEXT.note}
       </button>
-      {mark && (
-        <a className={fit.roomy ? 'bar-enter' : 'bar-enter is-seal'} href={mark.href} aria-label={`${BAR_TEXT.enterName}${mark.title}`}>
-          {fit.roomy ? BAR_TEXT.enter(mark.label) : <span className={mark.written ? 'bar-disc' : 'bar-disc is-unwritten'}>{mark.label}</span>}
-        </a>
-      )}
+      {!steps && enter}
       <p className="bar-known">{words.says}</p>
       <p className="bar-says visually-hidden" role="status">
         {said}
@@ -379,12 +408,19 @@ function blockShape(block: BarBlock, px: number) {
   const x1 = r(block.u1 * px);
   const width = x1 - x0;
   if (block.look === 'road') return <line key={block.id} className={block.dashed ? 'bar-road is-dashed' : 'bar-road'} x1={x0} x2={x1} y1={ROAD_Y} y2={ROAD_Y} />;
-  // 一站住下来的年月：实心的格子，同邻居之间留半个像素的缝
-  if (block.look === 'stop') return <rect key={block.id} className="bar-stay" x={x0 + 0.5} y={BLOCK_TOP} width={Math.max(0, width - 1)} height={BLOCK_BOTTOM - BLOCK_TOP} />;
+  // 一站住下来的年月：实心的格子，同邻居之间留半个像素的缝；再窄也画 1 像素（比那道缝还窄的格子，不这样就不见了）
+  if (block.look === 'stop') return <rect key={block.id} className="bar-stay" x={x0 + 0.5} y={BLOCK_TOP} width={Math.max(1, width - 1)} height={BLOCK_BOTTOM - BLOCK_TOP} />;
   const name = block.look === 'quiet' ? 'bar-quiet' : 'bar-off';
   // 很窄的格子（好几格挤在一起的地方）不画左右两条边，只剩上下两道线
   if (width < THIN_BLOCK_PX) return <path key={block.id} className={name} d={`M${x0} ${BLOCK_TOP + 0.5}H${x1}M${x0} ${BLOCK_BOTTOM - 0.5}H${x1}`} />;
   return <rect key={block.id} className={name} x={x0 + 0.5} y={BLOCK_TOP + 0.5} width={width - 1} height={BLOCK_BOTTOM - BLOCK_TOP - 1} />;
+}
+
+/** 浅色的带子（行迹写了 sizes.band 的那一种画法）：两次住在站里之间的各段连成的一条，高是格子的一半，上下居中；两头同格子一样各留半个像素的缝。 */
+function awayShape(away: { first: number; u0: number; u1: number }, px: number) {
+  const x0 = r(away.u0 * px);
+  const high = (BLOCK_BOTTOM - BLOCK_TOP) / 2;
+  return <rect key={`away-${away.first}`} className="bar-away" x={x0 + 0.5} y={BLOCK_TOP + high / 2} width={Math.max(1, r(away.u1 * px) - x0 - 1)} height={high} />;
 }
 
 /** 住下来的格子上的两道斜线：这一格是压窄了画的。 */

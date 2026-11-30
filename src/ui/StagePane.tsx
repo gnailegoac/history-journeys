@@ -46,7 +46,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { MutableRefObject, ReactNode, Ref } from 'react';
 import { useOnDemand } from '../app/useLoaded';
 import type { Loaded } from '../app/useLoaded';
-import { sectionHeadings, sectionInfo } from '../domain';
+import { loadItineraryBar, sectionHeadings, sectionInfo } from '../domain';
 import type { SectionInfo, TableScene } from '../domain';
 import { KAI_FAMILY } from '../fonts/probe';
 import { labelKind } from '../stage/styles';
@@ -1285,8 +1285,13 @@ function TableStage({ table, section, resetLabel, bare, bar, marks, standing, na
 
 // ---------------------------------------------------------------- 时间轴的那一条
 
-/** 时间轴里面的东西是另一段程序（src/timebar/），栏里摆上全程沙盘才去取。这一句动态 import 要写在页面自己的文件里（缘故见 src/stage/engines.ts）。 */
-const loadBar = () => import('../timebar/TimeBar');
+/**
+ * 时间轴里面的东西是另一段程序（src/timebar/），栏里摆上全程沙盘才去取。这一句动态 import 要写在页面自己的文件里（缘故见 src/stage/engines.ts）。
+ * 这位人物时间轴用的那一份行迹（他自己的一小块）同它一起取：两样同时去要，都到了才算取到；哪一样没取到都算没取到。
+ * 他的那一份行迹，人物页、首页已经先要过一遍（src/domain/content.ts 的 warmItineraryBar，沙盘的数据还在读的时候）：到了、在路上的，
+ * 这里要到的是同一份，不另下载——这一条等的多半只有那一段程序。
+ */
+const loadBar = (figureId: string) => Promise.all([import('../timebar/TimeBar'), loadItineraryBar(figureId)]);
 
 /**
  * 这一次访问里，时间轴让全程沙盘看哪一节：键是沙盘的 key，值是小节标题；读者还没动过时间轴的那一座没有。
@@ -1295,14 +1300,20 @@ const loadBar = () => import('../timebar/TimeBar');
 const BAR_GOAL: Record<string, string> = {};
 
 /**
- * 全程沙盘下面、题记上面的一条：时间轴。这里只管留出地方、去取那一段程序；没取到说一句话。
- * 要不要摆（地址里的 ?bar=）由那一段程序自己看：不摆的时候它什么也不画，这一条空着，地方照样留着。
+ * 全程沙盘下面、题记上面的一条：时间轴。这里只管留出地方、去取那一段程序和这位人物的行迹（沙盘的 key 的头一段是哪位人物）；
+ * 没取到说一句话。要不要摆（地址里的 ?bar=）由那一段程序自己看：不摆的时候它什么也不画，这一条空着，地方照样留着。
  */
 function BarBand(props: BarProps) {
-  const [bar, ask] = useOnDemand(loadBar);
+  const [bar, ask] = useOnDemand(() => loadBar(props.table.key.split('/')[0]));
   // 摆上了才取，只取一次（没取到的，这一栏下一回摆上时再取）
   useEffect(ask, []);
-  return <div className="stage-bar">{bar && (bar.state === 'ready' ? <bar.value.TimeBar {...props} /> : bar.state === 'error' && <Waiting failed bar />)}</div>;
+  if (bar?.state !== 'ready') return <div className="stage-bar">{bar?.state === 'error' && <Waiting failed bar />}</div>;
+  const [{ TimeBar }, made] = bar.value;
+  return (
+    <div className="stage-bar">
+      <TimeBar {...props} bar={made} />
+    </div>
+  );
 }
 
 // ---------------------------------------------------------------- 小工具

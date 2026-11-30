@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { figureHref, sourcesHref, stopHref } from '../app/router';
 import { useLoaded } from '../app/useLoaded';
-import { lacksItinerary, loadFigure, loadFigureCards, stopMarks } from '../domain';
+import { lacksItinerary, loadFigure, loadFigureCards, stopMarks, warmItineraryBar } from '../domain';
 import type { FigureCard } from '../domain';
 import { nameFontScope } from '../fonts/scope';
 import { StagePane } from './StagePane';
@@ -22,6 +22,9 @@ export function HomePage() {
   const [again, setAgain] = useState(0);
   const found = useLoaded(`${id}#${again}`, async () => {
     const figure = id ? await loadFigure(id) : null;
+    // 首页的栏带着时间轴：这位人物的资料读出来了、去读他的全程沙盘的那一刻，他时间轴用的那一份行迹也先去要
+    //（同人物页一样的时候：沙盘的数据还在读，它已经在路上。再早——同他的资料挤在一起要——量过，全程沙盘反倒晚几毫秒摆上）
+    if (figure) warmItineraryBar(id);
     return figure ? { route: await pickRouteTable(id), marks: stopMarks(figure, (stop) => stopHref(id, stop)) } : null;
   });
 

@@ -29,7 +29,10 @@ export function ageWords(age: number): string {
   return `${BAR_TEXT.age}${numeral(age)}${age <= 10 ? BAR_TEXT.ageUnit : ''}`;
 }
 
-/** 第 day 天是哪一个农历年：years 表里正月初一不晚于这一天的最后一行（头一行是出生的那一年，没有正月初一）。 */
+/**
+ * 第 day 天是哪一个农历年：years 表里正月初一不晚于这一天的最后一行（头一行是出生的那一年，没有正月初一）。
+ * 公历的行迹的那张表也这样读：一行是从一个 1 月 1 日或者一个生日起的一截年月，头一行从第 0 天起。
+ */
 export function yearRowAt(bar: Pick<ItineraryBar, 'years'>, day: number): ItineraryBar['years'][number] {
   let found = bar.years[0];
   for (const row of bar.years) if (row[2] !== null && row[2] <= day) found = row;
@@ -61,7 +64,7 @@ export interface BarWords {
    * 那些天不写月份，照平常写——熙宁九年（1076）。
    */
   year: string;
-  /** 虚岁四十七。 */
+  /** 虚岁四十七。公历的行迹是周岁：57岁；过第一个生日以前是空的（第一行不写岁数）。 */
   age: string;
   /** 在哪（行迹里手写的；最前、最后两个位置是 first、last 的）。 */
   label: string;
@@ -81,6 +84,13 @@ export function wordsAt(bar: ItineraryBar, day: number, pictures = false): BarWo
   const [year, name, , age] = yearRowAt(bar, at);
   const here = bar.stretches[stretchIndexAt(bar, at)];
   const stretch = at <= 0 ? bar.first : at >= lastDay ? bar.last : here;
+  if (bar.dating === 'gregorian') {
+    // 公历的行迹：年份只写一次，没有括号；岁数是周岁（years 那一行的第四个数），过第一个生日以前不写岁数
+    const yearSays = BAR_TEXT.year(year);
+    const fullAge = age > 0 ? BAR_TEXT.fullAge(age) : '';
+    const sentence = at <= 0 && pictures ? `${stretch.says}${BAR_TEXT.noFigure}` : stretch.says;
+    return { year: yearSays, age: fullAge, label: stretch.label, says: sentence, spoken: `${yearSays}，${fullAge ? `${fullAge}，` : ''}${stretch.label}。${sentence}。` };
+  }
   const ageSays = ageWords(age);
   // 这一天公历是不是已经到了下一年（括号里平常写的是这个农历年大半落在的那一年）；到了，这一段在那个月里又是史料担保得了的，才写年和月
   const west = westernAt(bar.day0, at);

@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { figureHref, homeHref, stopHref } from '../app/router';
 import { useLoaded } from '../app/useLoaded';
 import type { Loaded as LoadedValue } from '../app/useLoaded';
-import { hasStopTable, lacksItinerary, loadFigure, loadStopTable, stopMarks } from '../domain';
+import { hasStopTable, lacksItinerary, loadFigure, loadStopTable, stopMarks, warmItineraryBar } from '../domain';
 import type { Figure } from '../domain';
 import type { StopTable } from '../stage/types';
 import { FigureContents } from './FigureContents';
@@ -78,6 +78,11 @@ function Loaded({ figure, stopId }: { figure: Figure; stopId: string | null }) {
   // 没读出来时，读者点“再试一次”也重读一遍（again 是点的次数）。
   const [again, setAgain] = useState(0);
   const route = useLoaded(`${figureId}#${again}`, () => pickRouteTable(figureId));
+  // 人物页的栏带着时间轴：他时间轴用的那一份行迹先去要（全程沙盘的数据还在读，它已经在路上）。一站的页面上没有时间轴，不要。
+  const onFigurePage = stop === null;
+  useEffect(() => {
+    if (onFigurePage) warmItineraryBar(figureId);
+  }, [figureId, onFigurePage]);
   // “再试一次”重读的是没读出来的那一座。
   const reloadTable = useCallback(() => (table.state === 'error' ? setAttempt : setAgain)((count) => count + 1), [table.state]);
   const marks = useMemo(() => stopMarks(figure, (id) => stopHref(figureId, id)), [figure, figureId]);

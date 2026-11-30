@@ -5,7 +5,7 @@
 export const BAR_TEXT = {
   play: '播放',
   pause: '暂停',
-  /** 系统设了“减少动态效果”的时候，轴两头的两个按钮。 */
+  /** 系统设了“减少动态效果”的时候，轴两头的两个按钮；行迹写了 sizes.steps 的，是第一行里什么时候都在的两块小板。 */
   prev: '上一段',
   next: '下一段',
   /** 这一条右头的小按钮：点开是这条轴怎么看。写“图例”，不写“说明”——题记里已经有一个“说明”，两个一样的按钮只隔着一百来像素。 */
@@ -22,6 +22,9 @@ export const BAR_TEXT = {
   ageUnit: '岁',
   /** 第一行括号里的公历年和月（农历年末、公历已经是下一年的那些天才这样写）：1037年1月。 */
   west: (year: number, month: number): string => `${year}年${month}月`,
+  /** 公历的行迹第一行的年份和岁数：1807年、57岁（周岁；“年”“岁”和数字都是上面已经有的字）。 */
+  year: (year: number): string => `${year}年`,
+  fullAge: (age: number): string => `${age}岁`,
   /** 通到一站去的那个入口：label 是那一站的印上的字（一、二……）。 */
   enter: (label: string): string => `进第${label}站`,
   /** 入口给读屏念的名字，后面接那一站的印的那一句（第几站，站名）。 */
@@ -52,6 +55,8 @@ function barSans(): string[] {
     BAR_TEXT.age,
     BAR_TEXT.ageUnit,
     BAR_TEXT.west(0, 0),
+    BAR_TEXT.year(0),
+    BAR_TEXT.fullAge(0),
     BAR_TEXT.enter('一二三四五六七八九十'),
     '（）',
     '0123456789–',

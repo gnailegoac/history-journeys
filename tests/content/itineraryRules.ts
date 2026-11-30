@@ -124,6 +124,11 @@ export const ABSENT_WITHIN = 17;
 export const NO_NAME = /没有立.*的名字/u;
 /** 今名比 where 里“今”后面的那个地名最多少几个字（去掉的是省名：“安徽阜阳”写“阜阳”）。 */
 export const PROVINCE_MAX = 3;
+/**
+ * 各站讲的年月加起来最多分成几截。时间轴给每一截挑圆点摆在哪（src/timebar/barScale.ts 的 barDiscs）是把取法一种一种试的，
+ * 每画一回都算一遍：十六截窄的在这台做网站的机器上一回不到一毫秒，二十四截十几毫秒，再多就一回比一回慢得多。
+ */
+export const BAR_RUNS_MAX = 16;
 
 // ---------------------------------------------------------------- 格式
 
@@ -896,9 +901,11 @@ function lunarHonesty(itinerary: Itinerary, file: string, numbers: number[]): Vi
  *（一站的年月分成前后两段讲的：去了别处，又回来），每一截连着的里面，至少一段是住在这一站的；
  * 住在这一站的各段在时间轴上碰到的农历年（公历的行迹：公历年），都在这一站已发布的年份（figure.json 的 years）里面。
  * 到这一站去的路可以从前一年走起；住到正月初一那天离开的，算在旧的一年里。
+ * 各站的截数加起来不超过 maxRuns（不写就是 BAR_RUNS_MAX）：时间轴给每一截挑圆点的那一步是把取法一种一种试的，截数多了就慢。
  */
-export function checkItineraryStops(itinerary: Itinerary, file: string, figure: Pick<Figure, 'stops'>): Violation[] {
+export function checkItineraryStops(itinerary: Itinerary, file: string, figure: Pick<Figure, 'stops'>, maxRuns: number = BAR_RUNS_MAX): Violation[] {
   const out: Violation[] = [];
+  let runCount = 0;
   const gregorian = datingOf(itinerary) === 'gregorian';
   const years = gregorian ? [] : lunarYears(itinerary);
   const numbers = gregorian ? placeInstants(itinerary).numbers : boundaryNumbers(itinerary).numbers;
@@ -917,6 +924,7 @@ export function checkItineraryStops(itinerary: Itinerary, file: string, figure: 
       if (run && run[run.length - 1] === index - 1) run.push(index);
       else runs.push([index]);
     }
+    runCount += runs.length;
     for (const run of runs) {
       if (run.some((index) => stays.includes(index))) continue;
       const ids = run.map((index) => itinerary.stretches[index].id);
@@ -933,6 +941,7 @@ export function checkItineraryStops(itinerary: Itinerary, file: string, figure: 
       if (first < from || last > to) out.push(bad(file, at(i), `“${itinerary.stretches[i].id}”住在“${stop.shortTitle}”是 ${first} 到 ${last} 年，这一站发布的年份是 ${stop.years}：时间轴上这一站的年月不能伸到它外面`));
     }
   }
+  if (runCount > maxRuns) out.push(bad(file, 'stretches', `各站讲的年月一共分成了 ${runCount} 截，最多 ${maxRuns} 截：时间轴给每一截挑圆点摆在哪，是把取法一种一种试的，截数再多就算得慢了`));
   return out;
 }
 

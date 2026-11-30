@@ -4,7 +4,8 @@
 // 只放图片（?tier=still）：不靠 WebGL，慢的机器上也一样。
 // 查三件事：
 //   一、在 Node 里算的“两行字放不放得下”（tests/support/barFit.ts）同浏览器里量的对得上：六种栏上各抽十几段，
-//       第一行、第二行各有多少地方、各多宽，同算出来的差不到一个像素；
+//       第一行、第二行各有多少地方、各多宽，同算出来的差不到一个像素。浏览器摆字有两种办法（留着小数，或者每个字往前走的距离
+//       先取成整像素，见那个文件开头）：每打开一页先在页面上探一下眼前的浏览器是哪一种，照探到的那一种算；
 //   二、另一种画法：浅色的带子、实心的格子，没有路的线；圆点是那个函数给的那几个；
 //   三、“上一段”“下一段”在第一行，平常和设了“减少动态效果”的时候都在，不压着旁边的东西，轴一样宽。
 // 等的都是结果（expect.poll），不数画了几帧，不限定多少毫秒以内。
@@ -15,6 +16,7 @@ import type { Figure } from '../../src/domain/types';
 import { awayBands, barDiscs, barScale, groupSpans } from '../../src/timebar/barScale';
 import { wordsAt } from '../../src/timebar/barWords';
 import { entryAt, fontsFor, roomsOf, textWidth } from '../support/barFit';
+import type { GlyphPlacing } from '../support/barFit';
 import { BAR_PANES } from '../support/barPanes';
 import type { BarPane } from '../support/barPanes';
 import { madeUpBar } from '../support/madeUpLife';
@@ -87,14 +89,48 @@ async function measure(page: Page): Promise<{ label: string; says: string; whenR
   throw new Error('两行字的大小一直在变，量不准');
 }
 
-/** 在 Node 里算的：停在第 index 段起头的时候，这种栏上两行各有多少地方、各多宽。 */
-function reckoned(pane: BarPane, index: number, calm: boolean): { whenRoom: number; whenWide: number; knownRoom: number; knownWide: number } {
-  const room = roomsOf(pane, { steps: true, calm, entry: entryAt(bar, index, false) }, fonts);
+/** 探的时候量的那一串字：十个数字各两个。随站的黑体里数字的宽不是整像素（汉字正好一个字宽，两种办法摆出来一样，探不出来）。 */
+const PROBE_RUN = '01234567890123456789';
+/** 两种摆字的办法，印出来的时候各叫什么。 */
+const PLACING_NAMES: Record<GlyphPlacing, string> = { fractional: '留着小数', whole: '每个字取整像素' };
+
+/**
+ * 探一下眼前的浏览器在这一页上是怎么摆字的（两种办法见 tests/support/barFit.ts 开头）：往第一行里放一串看不见的数字——字体、粗细都是
+ * 第一行自己的，字号是 size，不放字距——量它多宽，同 Node 里照两种办法各算出来的数比：同哪一个差不到半个像素，就是哪一种；
+ * 两个都对不上的，把三个数一起说出来，通不过。只看页面上量到的：不看系统叫什么，不看环境变量。
+ */
+async function placingOf(page: Page, size: number, where: string): Promise<GlyphPlacing> {
+  const sums: Record<GlyphPlacing, number> = { fractional: textWidth(PROBE_RUN, fonts.sans, size).width, whole: textWidth(PROBE_RUN, fonts.sans, size, 0, 'whole').width };
+  // 这个字号上两种办法算出来要差得开，才探得出来（17、16、15 像素上这一串差 6.2、2.4、9 像素）
+  expect(Math.abs(sums.whole - sums.fractional), `${where}：${size} 像素的字号上，两种摆字的办法算出来的这一串数字只差这么多，探不出是哪一种`).toBeGreaterThan(2);
+  const wide = await page.evaluate(
+    ({ run, size }) => {
+      const probe = document.createElement('span');
+      probe.textContent = run;
+      probe.style.cssText = `position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; letter-spacing: 0; font-size: ${size}px;`;
+      (document.querySelector('.bar-when') as HTMLElement).appendChild(probe);
+      const range = document.createRange();
+      range.selectNodeContents(probe);
+      const width = range.getBoundingClientRect().width;
+      probe.remove();
+      return width;
+    },
+    { run: PROBE_RUN, size },
+  );
+  const fits = (Object.keys(sums) as GlyphPlacing[]).filter((way) => Math.abs(wide - sums[way]) < 0.5);
+  expect(fits, `${where}：探这个浏览器怎么摆字——“${PROBE_RUN}”（黑体，${size} 像素，不放字距）在页面上量到 ${wide}；留着小数算的是 ${sums.fractional}，每个字取整像素算的是 ${sums.whole}：哪一种都对不上`).toHaveLength(1);
+  return fits[0];
+}
+
+/** 在 Node 里算的：停在第 index 段起头的时候，这种栏上两行各有多少地方、各多宽。placing 是照哪一种摆字的办法算（在页面上探到的那一种）。 */
+function reckoned(pane: BarPane, index: number, calm: boolean, placing: GlyphPlacing): { whenRoom: number; whenWide: number; knownRoom: number; knownWide: number } {
+  const room = roomsOf(pane, { steps: true, calm, entry: entryAt(bar, index, false) }, fonts, placing);
   const words = wordsAt(bar, startOf(index) + 0.01);
   const pieces = [...(room.roomy && pane.home ? [bar.name] : []), words.year, ...(room.age && words.age ? [words.age] : []), words.label];
-  // 最后一个字后面的字距不算在“字多宽”里（量的时候照字量，那一截空在字的外面）
-  const whenWide = pieces.reduce((sum, piece) => sum + textWidth(piece, fonts.sans, room.size, room.spacing).width, 0) + (pieces.length - 1) * room.between * room.size - room.spacing * room.size;
-  return { whenRoom: room.when, whenWide, knownRoom: room.known, knownWide: textWidth(words.says, fonts.serif, 14).width };
+  // 最后一个字后面的字距这里没有算进“字多宽”；页面上量到的是带着它的（够宽的栏上是 0.34 像素），所以量到的总比算的多出这一点，
+  // 在一个像素的限度里头
+  const whenWide = pieces.reduce((sum, piece) => sum + textWidth(piece, fonts.sans, room.size, room.spacing, placing).width, 0) + (pieces.length - 1) * room.between * room.size - room.spacing * room.size;
+  return { whenRoom: room.when, whenWide, knownRoom: room.known, knownWide: textWidth(words.says, fonts.serif, 14, 0, placing).width };
 }
 
 test('编出来的长行迹摆在真的页面上，六种栏：抽出来的各段，第一行、第二行各有多少地方、各多宽，同在 Node 里照字体文件和样式表算的差不到一个像素；设了“减少动态效果”的也一样', async ({ page }) => {
@@ -102,9 +138,14 @@ test('编出来的长行迹摆在真的页面上，六种栏：抽出来的各�
   /** 量到的同算出来的最多差多少（像素）：第一行的地方、第一行的字、第二行的地方、第二行的字。 */
   const worst = [0, 0, 0, 0];
   let measuredSpots = 0;
+  /** 各页上探到的摆字的办法（一个浏览器是一种：末了查它只有一种）。 */
+  const found = new Set<GlyphPlacing>();
   for (const calm of [false, true]) {
     for (const pane of BAR_PANES) {
       await open(page, pane, { calm });
+      // 这个浏览器在这一页上是怎么摆字的：照这种栏上第一行的字号探出来，下面照它算
+      const placing = await placingOf(page, roomsOf(pane, { steps: true, calm, entry: false }, fonts).size, `${pane.name}${pane.home ? '（首页）' : ''}${calm ? '，减少动态效果' : ''}`);
+      found.add(placing);
       await page.locator('.bar-track').focus();
       let at = 0;
       for (const index of SAMPLE) {
@@ -112,7 +153,7 @@ test('编出来的长行迹摆在真的页面上，六种栏：抽出来的各�
         for (; at < index; at++) await page.keyboard.press('PageUp');
         await expect.poll(async () => (await measure(page)).label, { message: `${pane.name} 第 ${index} 段` }).toBe(bar.stretches[index].label);
         const got = await measure(page);
-        const want = reckoned(pane, index, calm);
+        const want = reckoned(pane, index, calm, placing);
         const where = `${pane.name}${pane.home ? '（首页）' : ''}${calm ? '，减少动态效果' : ''}，${bar.stretches[index].id}`;
         expect(got.says, where).toBe(bar.stretches[index].says);
         expect(Math.abs(got.whenRoom - want.whenRoom), `${where}：第一行的地方量到 ${got.whenRoom}，算的是 ${want.whenRoom}`).toBeLessThan(1);
@@ -126,7 +167,8 @@ test('编出来的长行迹摆在真的页面上，六种栏：抽出来的各�
       }
     }
   }
-  console.log(`  量了 ${measuredSpots} 处（六种栏，平常和减少动态效果，各 ${SAMPLE.length} 段）；量到的同算出来的最多差：第一行的地方 ${worst[0].toFixed(2)}，第一行的字 ${worst[1].toFixed(2)}，第二行的地方 ${worst[2].toFixed(2)}，第二行的字 ${worst[3].toFixed(2)} 像素`);
+  expect([...found], '各页上探到的摆字的办法不是同一种').toHaveLength(1);
+  console.log(`  量了 ${measuredSpots} 处（六种栏，平常和减少动态效果，各 ${SAMPLE.length} 段）；量到的同算出来的最多差：第一行的地方 ${worst[0].toFixed(2)}，第一行的字 ${worst[1].toFixed(2)}，第二行的地方 ${worst[2].toFixed(2)}，第二行的字 ${worst[3].toFixed(2)} 像素；这个浏览器摆字的办法（在页面上探到的）：${[...found].map((way) => PLACING_NAMES[way]).join('、')}`);
 });
 
 test('另一种画法和圆点：六种栏上只有实心的格子和浅色的带子，没有路的线、白底的格子、空着的虚线格子；一截一道线；圆点是那个函数给的那几个，在它说的地方', async ({ page }) => {

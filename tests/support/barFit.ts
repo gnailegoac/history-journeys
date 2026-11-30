@@ -8,6 +8,15 @@
 // 页面上是设备的字体画的，这里说不出它多宽——汉字和全角的标点照一个字宽算（随站的两套字体里它们都正好一个字宽），记在 missing 里交回去，
 // 别的字（数字、字母）找不到就算不了，抛出来。挨着的两个字之间的那一点挪动（kern）不算：随站的字体里汉字、数字之间没有。
 //
+// 浏览器把字一个一个摆上去，有两种办法，两种这里都会算：
+//   留着小数（'fractional'）：一个字往前走多少就是字体文件里的数乘字号，带着小数——17 像素的字号上一个数字走 9.69 像素；
+//   取整像素（'whole'）：有的浏览器（Linux 上的 Chromium，在它不把字摆在小数像素上的时候）把每个字往前走的距离先四舍五入成整像素，
+//       再加字距。汉字不变（字号是整数，汉字正好一个字宽）；一个数字就宽了或者窄了零点几个像素——17 像素上走 10（宽 0.31），
+//       16 像素上走 9（窄 0.12），15 像素上走 9（宽 0.45）。一行里有六个数字，两种办法最多差出不到三个像素（16 像素上不到一个像素，是窄了）。
+// 要哪一种，叫的时候说：textWidth、roomsOf 的最后一个参数，fitProblems 的 placing。不说就是留着小数的那一种（原来只会这一种，
+// 算出来的数同原来一个不差）。眼前的浏览器是哪一种，浏览器里对的那一遍先在页面上探出来再算（tests/e2e/bar-life.spec.ts），
+// 不照系统的名字猜。
+//
 // 一行有多少地方：照 src/styles/timebar.css 排第一行的那张格子算——左边是“播放”，右边是“上一段”“下一段”（行迹写了 sizes.steps 的才有）、
 // “图例”、进一站的入口各一列，列和列之间隔 8 像素（入口不在的时候那一列空着，隔的空照样在）；第二行从“播放”的右边排到右头。
 // 数从样式表里读，读不到的就停下。算出来的同发布出去的页面上量到的是一个数（tests/unit/bar-life.test.ts 写着量到的那几个数）。
@@ -60,8 +69,14 @@ export function fontsFor(figure?: string): FitFonts {
 /** 汉字和全角的标点（随站的字体里都正好一个字宽）。 */
 const FULL_WIDTH = /[⺀-鿿豈-﫿＀-｠　-〿—‘’“”…]/;
 
-/** 一串字多宽（像素）：size 是字号，spacing 是字距（几个字宽）。missing 是字体文件里没有、照一个字宽算的字。 */
-export function textWidth(text: string, fonts: readonly Advances[], size: number, spacing = 0): { width: number; missing: string[] } {
+/** 浏览器摆字的两种办法（见这个文件开头）：留着小数，或者每个字往前走的距离先取成整像素。 */
+export type GlyphPlacing = 'fractional' | 'whole';
+
+/**
+ * 一串字多宽（像素）：size 是字号，spacing 是字距（几个字宽）。missing 是字体文件里没有、照一个字宽算的字。
+ * placing 是照哪一种摆字的办法算，不写是留着小数的那一种；'whole' 是每个字往前走的像素数先四舍五入成整数，再加字距（字距不取整）。
+ */
+export function textWidth(text: string, fonts: readonly Advances[], size: number, spacing = 0, placing: GlyphPlacing = 'fractional'): { width: number; missing: string[] } {
   let width = 0;
   const missing: string[] = [];
   for (const ch of text) {
@@ -73,7 +88,7 @@ export function textWidth(text: string, fonts: readonly Advances[], size: number
       advance = 1;
       missing.push(ch);
     }
-    width += (advance + spacing) * size;
+    width += placing === 'whole' ? Math.round(advance * size) + spacing * size : (advance + spacing) * size;
   }
   return { width, missing };
 }
@@ -117,12 +132,15 @@ export interface FitLook {
   entry: boolean;
 }
 
-/** 这种栏上，第一行的字、第二行的字各有多少地方（像素），和第一行的字号、字距、几样之间的空。 */
-export function roomsOf(pane: BarPane, look: FitLook, fonts: FitFonts): { when: number; known: number; size: number; spacing: number; between: number; roomy: boolean; age: boolean; narrow: boolean } {
+/**
+ * 这种栏上，第一行的字、第二行的字各有多少地方（像素），和第一行的字号、字距、几样之间的空。
+ * placing 是照哪一种摆字的办法算那几块小板上的字（不写是留着小数的那一种；板上现在都是汉字，两种算出来一样）。
+ */
+export function roomsOf(pane: BarPane, look: FitLook, fonts: FitFonts, placing: GlyphPlacing = 'fractional'): { when: number; known: number; size: number; spacing: number; between: number; roomy: boolean; age: boolean; narrow: boolean } {
   const n = sheetNumbers();
   const roomy = pane.inner >= ROOMY_PX;
   const narrow = pane.pad < 12;
-  const plateText = (text: string): number => textWidth(text, fonts.sans, n.small, n.plateSpacing).width;
+  const plateText = (text: string): number => textWidth(text, fonts.sans, n.small, n.plateSpacing, placing).width;
   const box = pane.inner - 2 * pane.pad;
   const play = look.calm ? 0 : n.play + n.gap;
   const note = plateText(BAR_TEXT.note) + n.plate;
@@ -162,6 +180,8 @@ export interface FitOptions {
   pictures?: boolean;
   /** 设了“减少动态效果”的也算一遍（默认只算平常的）。 */
   calm?: boolean;
+  /** 照哪一种摆字的办法算（不写是留着小数的那一种）。 */
+  placing?: GlyphPlacing;
 }
 
 /**
@@ -189,12 +209,13 @@ export function fitProblems(bar: ItineraryBar, panes: readonly BarPane[], option
   const tightest: { pane: string; calm: boolean; first: number; second: number }[] = [];
   let checked = 0;
   const home = (pane: BarPane): boolean => pane.home;
+  const placing = options.placing ?? 'fractional';
   // 同一串字、同一个字号只量一回；每一处印什么字只算一回（哪一种栏上都是那几样）
   const measured = new Map<string, { width: number; missing: string[] }>();
   const widthOf = (text: string, face: 'sans' | 'serif', size: number, spacing: number): number => {
     const key = `${face}|${size}|${spacing}|${text}`;
     let got = measured.get(key);
-    if (!got) measured.set(key, (got = textWidth(text, options.fonts[face], size, spacing)));
+    if (!got) measured.set(key, (got = textWidth(text, options.fonts[face], size, spacing, placing)));
     got.missing.forEach((ch) => missing.add(ch));
     return got.width;
   };
@@ -202,7 +223,7 @@ export function fitProblems(bar: ItineraryBar, panes: readonly BarPane[], option
   for (const calm of options.calm ? [false, true] : [false]) {
     for (const pane of panes) {
       const worst = { pane: pane.name, calm, first: Infinity, second: Infinity };
-      const rooms = [false, true].map((entry) => roomsOf(pane, { steps, calm, entry }, options.fonts));
+      const rooms = [false, true].map((entry) => roomsOf(pane, { steps, calm, entry }, options.fonts, placing));
       for (const [at, spot] of spots.entries()) {
         const room = rooms[spot.entry ? 1 : 0];
         const words = said[at];

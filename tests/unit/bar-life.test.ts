@@ -17,6 +17,7 @@ import { barStore } from '../../src/timebar/barStore';
 import { stretchIndexAt } from '../../src/timebar/barWhere';
 import { wordsAt } from '../../src/timebar/barWords';
 import { fitProblems, fontsFor, roomsOf, textWidth } from '../support/barFit';
+import type { GlyphPlacing } from '../support/barFit';
 import { BAR_PANES } from '../support/barPanes';
 import { gregorianDate, gregorianDay } from '../support/itineraryTool';
 import { MADE_UP_RUNS, MADE_UP_SIZES, madeUpBar, madeUpSections } from '../support/madeUpLife';
@@ -744,6 +745,97 @@ describe('两行字放不放得下，在 Node 里算（tests/support/barFit.ts�
     expect(fit.problems.length).toBeGreaterThan(0);
     expect([...new Set(fit.problems.map((problem) => `${problem.pane}|${problem.line}`))]).toEqual([`${roomyHome[0]}|first`]);
     expect(fit.problems.every((problem) => problem.text.startsWith(named.name))).toBe(true);
+  });
+
+  it('摆字的另一种办法（每个字往前走的像素数先取成整数，再加字距）：17 像素上一个数字从 9.69 成了 10，汉字不变；“1768年　17岁　到新水的路上”留着小数算 224.06，取整像素算 225.92——取整像素的浏览器上量到过 226.28125，同后一个差不到一个像素，同前一个差两个多；不说哪一种的同原来一个数', () => {
+    // 一个数字：17、16、15 像素上留着小数是 9.69、9.12、8.55，取整是 10、9、9（宽一点、窄一点、宽一点）
+    expect([17, 16, 15].map((size) => Math.round(textWidth('7', frame.sans, size).width * 100) / 100)).toEqual([9.69, 9.12, 8.55]);
+    expect([17, 16, 15].map((size) => textWidth('7', frame.sans, size, 0, 'whole').width)).toEqual([10, 9, 9]);
+    // 汉字正好一个字宽，字号是整数：两种办法一样
+    for (const size of [14, 15, 16, 17]) expect(textWidth('年岁路上', frame.sans, size, 0, 'whole').width, String(size)).toBe(textWidth('年岁路上', frame.sans, size).width);
+    // 字距不取整，加在取整以后的字上
+    expect(textWidth('17岁', frame.sans, 17, 0.02, 'whole').width).toBeCloseTo(10 + 10 + 17 + 3 * 0.34, 9);
+    // 字体文件里没有的汉字两种办法都照一个字宽算
+    expect(textWidth('龘', frame.sans, 16, 0, 'whole')).toEqual({ width: 16, missing: ['龘'] });
+    // 不说哪一种的，就是留着小数的那一种：一个数不差
+    for (const [text, size, spacing] of [['1768年', 17, 0.02], ['图例', 14, 0.04], ['元丰五年', 16, 0], ['4月24日离开东明', 14, 0]] as const) {
+      expect(textWidth(text, suFonts.sans, size, spacing, 'fractional').width, text).toBe(textWidth(text, suFonts.sans, size, spacing).width);
+    }
+    // 那一处：编出来的长行迹第二段的起头，940 × 900 的栏（人物页，够宽：17 像素，字距 0.02，三样之间隔 0.75 个字）
+    const pane = BAR_PANES[0];
+    const room = roomsOf(pane, { steps: true, calm: false, entry: false }, suFonts);
+    expect([pane.name, long.stretches[1].id, room.size, room.spacing, room.between]).toEqual(['940 × 900', 'u002', 17, 0.02, 0.75]);
+    const words = wordsAt(long, startOf(long, 1) + 0.01);
+    const pieces = [words.year, words.age, words.label];
+    expect(pieces).toEqual(['1768年', '17岁', '到新水的路上']);
+    const gaps = (pieces.length - 1) * room.between * room.size;
+    // 浏览器里对的那一遍是这样算的（tests/e2e/bar-life.spec.ts）：三样的宽，加两处空，去掉最后一个字后面的字距
+    const reckoned = (placing: GlyphPlacing): number => pieces.reduce((sum, piece) => sum + textWidth(piece, suFonts.sans, room.size, room.spacing, placing).width, 0) + gaps - room.spacing * room.size;
+    expect(reckoned('fractional')).toBeCloseTo(224.06, 9);
+    expect(reckoned('whole')).toBeCloseTo(225.92, 9);
+    // 取整像素的浏览器（Linux 上的 Chromium）在这一处量到的
+    const seen = 226.28125;
+    expect(Math.abs(seen - reckoned('whole'))).toBeLessThan(1);
+    expect(Math.abs(seen - reckoned('fractional'))).toBeGreaterThan(2);
+    // 剩下的 0.36 是怎么来的：量的时候最后一个字后面的字距（0.34）也在里面，三样的宽又各往上取到六十四分之一像素——照这样算，一个不差
+    const upTo64th = (px: number): number => Math.ceil(px * 64) / 64;
+    expect(pieces.reduce((sum, piece) => sum + upTo64th(textWidth(piece, suFonts.sans, room.size, room.spacing, 'whole').width), 0) + gaps).toBe(seen);
+  });
+
+  it('照取整像素的办法再算一遍放不放得下：苏轼的行迹和编出来的长行迹在六种栏上两行也都放得下（设了“减少动态效果”的、只放图片的也算）；每一种栏上最挤的一处同留着小数算的差不到三个像素；十二个字的“在哪”还放得下，十三个字的还是那两种栏上放不下', { timeout: 40_000 }, () => {
+    const lines: string[] = [];
+    /** 一份行迹两种办法各算一遍：算的是同样多处，用到的字都在随站的字体里，每一种栏上最挤的一处两种办法差不到三个像素。 */
+    const bothWays = (name: string, bar: ItineraryBar, options: { stopYears: boolean; calm?: boolean; pictures?: boolean }) => {
+      const fractional = fitProblems(bar, BAR_PANES, { fonts: suFonts, ...options });
+      const whole = fitProblems(bar, BAR_PANES, { fonts: suFonts, ...options, placing: 'whole' });
+      expect(whole.checked, name).toBe(fractional.checked);
+      expect(whole.missing, name).toEqual([]);
+      expect(whole.tightest.map((row) => [row.pane, row.calm]), name).toEqual(fractional.tightest.map((row) => [row.pane, row.calm]));
+      whole.tightest.forEach((row, i) => {
+        expect(Math.abs(row.first - fractional.tightest[i].first), `${name}，${row.pane}，第一行`).toBeLessThan(3);
+        expect(Math.abs(row.second - fractional.tightest[i].second), `${name}，${row.pane}，第二行`).toBeLessThan(3);
+      });
+      lines.push(`  ${name}：`, ...whole.tightest.filter((row) => !row.calm).map((row, i) => `    ${row.pane}：第一行 ${fractional.tightest[i].first.toFixed(2)} → ${row.first.toFixed(2)}，第二行 ${fractional.tightest[i].second.toFixed(2)} → ${row.second.toFixed(2)}`));
+      return { fractional, whole };
+    };
+    /** 各种栏上最挤的一处里最挤的。 */
+    const least = (rows: readonly { first: number; second: number }[]): { first: number; second: number } => ({ first: Math.min(...rows.map((row) => row.first)), second: Math.min(...rows.map((row) => row.second)) });
+
+    // 苏轼的：都放得下。他的第一行里数字少（农历年末括号里的公历年月），第二行没有数字
+    const suCalm = bothWays('苏轼的行迹', su, { stopYears: false, calm: true });
+    expect(suCalm.whole.problems).toEqual([]);
+    expect(bothWays('苏轼的行迹，只放图片', su, { stopYears: false, pictures: true }).whole.problems).toEqual([]);
+    expect(least(suCalm.whole.tightest).first).toBeGreaterThan(20);
+    expect(least(suCalm.whole.tightest).second).toBeGreaterThan(15);
+
+    // 编出来的长行迹：两种入口的摆法都放得下
+    for (const stopYears of [true, false]) {
+      const fit = bothWays(`编出来的长行迹${stopYears ? '' : '（每一截的每一段都有入口）'}`, long, { stopYears, calm: true });
+      expect(fit.whole.problems, String(stopYears)).toEqual([]);
+      expect(least(fit.whole.tightest).first, String(stopYears)).toBeGreaterThan(15);
+      expect(least(fit.whole.tightest).second, String(stopYears)).toBeGreaterThan(150);
+      // 第一行里有六个数字（年份和周岁）：17、15 像素的栏上数字宽了，地方少一两个像素；16 像素的那一种栏上数字窄了，地方反倒多一点。
+      // 第二行（宋体，14 像素）的数字取整以后都宽一点，地方少
+      fit.whole.tightest.forEach((row, i) => {
+        const size = roomsOf(BAR_PANES[i % BAR_PANES.length], { steps: true, calm: row.calm, entry: false }, suFonts).size;
+        expect(Math.sign(row.first - fit.fractional.tightest[i].first), `${row.pane}，${size} 像素`).toBe(size === 16 ? 1 : -1);
+        expect(row.second, row.pane).toBeLessThan(fit.fractional.tightest[i].second);
+      });
+    }
+
+    // “在哪”写到规矩许的十二个字：最窄的栏上取整像素算还放得下，剩得比留着小数算的少两三个像素
+    const road = long.stretches.findIndex((stretch, i) => stretch.look === 'road' && startOf(long, i) > 12000);
+    const relabelled = (label: string): ItineraryBar => ({ ...long, stretches: long.stretches.map((stretch, i) => (i === road ? { ...stretch, label } : stretch)) });
+    const limit = bothWays('编出来的长行迹，有一段的“在哪”是十二个字', relabelled('从东明新水回西白北新路上'), { stopYears: true });
+    expect(limit.whole.problems).toEqual([]);
+    const left = limit.whole.tightest.find((row) => row.pane === '553 × 768')!.first;
+    expect(left).toBeGreaterThan(5);
+    expect(left).toBeLessThan(limit.fractional.tightest.find((row) => row.pane === '553 × 768')!.first - 2);
+    // 十三个字：两种办法说的是同一段、同两种栏放不下
+    const over = bothWays('编出来的长行迹，有一段的“在哪”是十三个字', relabelled('从东明新水回西白北新的路上'), { stopYears: true });
+    expect(over.whole.problems.map((problem) => [problem.pane, problem.id, problem.line])).toEqual(over.fractional.problems.map((problem) => [problem.pane, problem.id, problem.line]));
+    expect(over.whole.problems.map((problem) => problem.pane)).toEqual(['584 × 768', '553 × 768']);
+    console.log(['两行字在各种栏上最挤的一处还剩多少像素，留着小数算 → 每个字取整像素算：', ...lines].join('\n'));
   });
 });
 

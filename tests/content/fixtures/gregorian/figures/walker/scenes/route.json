@@ -104,7 +104,7 @@
       "date": "1799 年到 1804 年",
       "line": "住在子城的两截日子里走的路。",
       "camera": { "target": [159.2, 20.7], "distanceM": 17000, "pitch": 46, "bearing": 0 },
-      "strips": ["s-zi", "s-yin"],
+      "strips": ["s-zi"],
       "explain": ["j-chou-back"],
       "stop": "zi"
     },

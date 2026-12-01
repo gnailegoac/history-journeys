@@ -139,7 +139,12 @@ describe(`${KEY} 上的小像：多大`, () => {
   });
 
   it('小像的颜色是定下来的那一套：赭石的底座、印泥红的边、花青的袍子、墨色的高帽；脸是深一点的陶土色（比题签的纸、比原来的那一种都深）', () => {
-    expect(style.piece).toEqual({ base: '#a8643c', rim: '#b03a2a', robe: '#30486a', head: '#d4a373', cap: '#1f1b18' });
+    if (!style.piece) throw new Error('样式里没有小像');
+    // 样式里小像的那一份现在连着形状（parts，2026-11-30 从 piece.ts 搬进样式）：除了形状，剩下的正好是这五种颜色——没有第六种，也没有写多大
+    const { parts, ...colours } = style.piece;
+    expect(colours).toEqual({ base: '#a8643c', rim: '#b03a2a', robe: '#30486a', head: '#d4a373', cap: '#1f1b18' });
+    // 五种颜色各用在一段上，照从下到上的先后
+    expect(parts.map((part) => part[0])).toEqual(['rim', 'base', 'robe', 'head', 'cap']);
     // 深浅照红绿蓝三个数加起来比：脸比原来的那一种（#e2bd95）深，比袍子、帽子浅得多（脸和袍子、帽子分得开）
     const sum = (hex: string): number => [1, 3, 5].reduce((total, i) => total + parseInt(hex.slice(i, i + 2), 16), 0);
     const { head, robe, cap } = style.piece as { head: string; robe: string; cap: string };

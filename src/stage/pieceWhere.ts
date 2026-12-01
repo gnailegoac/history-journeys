@@ -8,6 +8,7 @@
 //   在画出来的线上、可沙盘没有立名字的一处（凤翔、常州……）：线上离它最近的那一点。
 // 用的是抹圆以后、加密以前的线（roadLines.ts 的 roundedWay）：加密只是在同一条线上添点，所以他总站在画出来的线上。
 // 认不得的地名点、认不得的路：给 null（当作不在沙盘上）。
+// 他站着的地方要不要在旁边立出名字、立什么，也在这里（pieceName）：只看场景和页面说的那一句，不看画面。
 
 import type { RouteScene } from '../domain/scene';
 import type { FrameCoords } from '../domain/sceneGeo';
@@ -91,6 +92,22 @@ export function pieceOnChain(chain: PieceChain, coords: FrameCoords, from: Piece
 export function pieceSpot(scene: RouteScene, coords: FrameCoords, way: string, at: LngLat): Vec2 | null {
   const chain = pieceChain(scene, coords, [way]);
   return chain && pieceOnChain(chain, coords, at, at, 0);
+}
+
+/**
+ * 小像站在 where 的时候，要不要在他旁边立出名字、立什么；不立是空的。heading 是眼前摆着的（或者正要摆的）那一节，modern 是读者选了“今名”。
+ *   站在线上、沙盘平时没有立名字的一处：那一处的名字（选了今名、这一处又有今名的，是今名）。
+ *   站在一个地名点上、页面又交了它的名字（行迹里这一段写了 name）：这一节的题签里没有哪一条指着这个地名点才立——有的话读者已经看得见它的名字。
+ *     立的是交来的名字；选了今名、沙盘上指着它的题签又写了今名的，是那个今名。
+ *   在路上，或者站在没有带名字交来的地名点上：不立。
+ */
+export function pieceName(scene: RouteScene, heading: string, where: PiecePlace, modern: boolean): string {
+  if (where.on === 'road') return '';
+  if (where.on === 'spot') return (modern && where.modern) || where.name;
+  if (!where.name) return '';
+  const own = scene.strips.filter((strip) => strip.of === where.place);
+  const shown = scene.sections.find((section) => section.heading === heading)?.strips ?? [];
+  return own.some((strip) => shown.includes(strip.id)) ? '' : (modern && own.find((strip) => strip.modern)?.modern) || where.name;
 }
 
 /** 小像站在沙盘里的哪一点（[x, z]，沙盘里的米）；不在沙盘上（认不得的 id）是 null。 */

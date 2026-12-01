@@ -830,4 +830,102 @@ describe(`${KEY} 上的小像（placePiece）`, () => {
     expect(strips.log.filter((line) => line.startsWith('set ')).length).toBe(sets);
     expect(ids()).toHaveLength(1);
   });
+
+  it('小像站在一个地名点上、页面又交了它的名字（行迹里这一段写了 name）：眼前这一节的题签里没有哪一条指着这个地名点，旁边才立出它的名字——同线上那一处的名字是一条题签，当场就摆；这一节里有它的题签就不立；换了一节照新的一节重看；选了今名、沙盘上指着它的题签写了今名的立今名；没有带名字交来的（头一位人物的行迹里每一段都是）哪一节都不立', { timeout: 120_000 }, async () => {
+    const { PIECE_NAME } = await import('../../src/stage/three/routeLevel');
+    const s = stage(940, 900);
+    const view = await openView(s, baked, { reducedMotion: false });
+    await until(view.ready);
+    const ids = (): string[] => strips.specs().map((spec) => spec.id);
+    const plain = ids();
+    /** 一个地名点的题签在不在一节里。 */
+    const inSection = (placeId: string, heading: string): boolean => {
+      const own = R.scene.strips.filter((strip) => strip.of === placeId).map((strip) => strip.id);
+      return (R.scene.sections.find((section) => section.heading === heading)?.strips ?? []).some((id) => own.includes(id));
+    };
+    const whole = R.headings[0];
+    // 一个地名点：全程那一节有它的题签，另一节（other）没有；题签写了今名的一个（renamed），没有写今名的一个（old）
+    const pick = (modern: boolean): { place: string; name: string; modern?: string; other: string } => {
+      for (const place of R.scene.places) {
+        const strip = R.scene.strips.find((item) => item.of === place.id);
+        const other = R.headings.find((heading) => heading !== whole && !inSection(place.id, heading));
+        if (strip && other && inSection(place.id, whole) && (strip.modern !== undefined) === modern) return { place: place.id, name: place.name, modern: strip.modern, other };
+      }
+      throw new Error('沙盘上要有这样的一个地名点：全程那一节有它的题签、另一节没有');
+    };
+    const renamed = pick(true);
+    const old = pick(false);
+    const named = (p: { place: string; name: string }) => ({ on: 'place' as const, place: p.place, name: p.name });
+
+    // 全程那一节有它的题签：带着名字交来也不立；题签那一层不为它换一批
+    let sets = strips.log.filter((line) => line.startsWith('set ')).length;
+    view.placePiece?.(named(renamed));
+    expect(ids()).toEqual(plain);
+    expect(strips.log.filter((line) => line.startsWith('set ')).length).toBe(sets);
+
+    // 换到没有它的题签的那一节：滑到了，那一节的题签最后多一条它的名字，指着他脚下
+    await until(view.showSection(renamed.other, { animate: true }));
+    await frames(2);
+    const there = ids();
+    expect(there.at(-1)).toBe(PIECE_NAME);
+    expect(there.slice(0, -1)).not.toContain(PIECE_NAME);
+    expect(strips.specs().at(-1)).toEqual({ id: PIECE_NAME, text: renamed.name, tone: 'place' });
+    const foot = view.readout().piece?.px;
+    if (!foot) throw new Error('读数里没有小像');
+    const mine = strips.places.at(-1)?.anchors.find((anchor) => anchor.id === PIECE_NAME);
+    expect(mine?.visible).toBe(true);
+    expect(mine?.x).toBeCloseTo(foot.x, 6);
+    expect(mine?.y).toBeCloseTo(foot.y, 6);
+    // 题签那一层每一次摆都收到让开他的那一块（他站着）
+    expect(strips.places.at(-1)?.avoid?.length).toBe(1);
+
+    // 同一个地名点、没有带名字交来：这一条当场拿走（别的题签一条不少）；再带着名字交来：当场立回去
+    sets = strips.log.filter((line) => line.startsWith('set ')).length;
+    view.placePiece?.({ on: 'place', place: renamed.place });
+    expect(ids()).toEqual(there.slice(0, -1));
+    expect(strips.log.filter((line) => line.startsWith('set ')).length).toBe(sets + 1);
+    view.placePiece?.(named(renamed));
+    expect(ids()).toEqual(there);
+
+    // 选了今名：沙盘上指着它的题签写了今名的，立的是那个今名；题签没有写今名的地名点，立的还是交来的名字
+    view.setNamesMode('modern');
+    await frames(2);
+    expect(strips.specs().at(-1)).toEqual({ id: PIECE_NAME, text: renamed.modern, tone: 'place' });
+    if (!inSection(old.place, renamed.other)) {
+      view.placePiece?.(named(old));
+      expect(strips.specs().at(-1)).toEqual({ id: PIECE_NAME, text: old.name, tone: 'place' });
+      view.placePiece?.(named(renamed));
+    }
+    view.setNamesMode('ancient');
+    await frames(2);
+    expect(strips.specs().at(-1)).toEqual({ id: PIECE_NAME, text: renamed.name, tone: 'place' });
+
+    // 上了路：没有了。回到有它的题签的全程那一节：不立
+    const road = bar.stretches.find((stretch) => stretch.ways);
+    if (!road?.ways) throw new Error('行迹里没有路上的一段');
+    view.placePiece?.({ on: 'road', ways: road.ways, from: 'start', to: 'end', k: 0.3 });
+    expect(ids()).toEqual(there.slice(0, -1));
+    view.placePiece?.(named(renamed));
+    expect(ids()).toEqual(there);
+    await until(view.showSection(whole, { animate: false }));
+    await frames(2);
+    expect(ids()).toEqual(plain);
+
+    // 头一位人物的行迹：没有一段带着地名点的名字，页面交给沙盘的也就没有名字——站在哪一个地名点上、看哪一节，都不立
+    expect(bar.stretches.some((stretch) => stretch.name !== undefined)).toBe(false);
+    const { whereInStretch } = await import('../../src/timebar/barWhere');
+    const standing = bar.stretches.flatMap((stretch, i) => (stretch.place !== undefined ? [whereInStretch(stretch, i > 0 ? bar.stretches[i - 1].until : 0, stretch.until)] : []));
+    expect(standing.length).toBeGreaterThan(10);
+    expect(standing.every((where) => where?.on === 'place' && !('name' in where))).toBe(true);
+    for (const heading of [whole, renamed.other]) {
+      await until(view.showSection(heading, { animate: false }));
+      await frames(2);
+      const before = ids();
+      expect(before).not.toContain(PIECE_NAME);
+      for (const where of standing) {
+        view.placePiece?.(where);
+        expect(ids(), `${heading} ${JSON.stringify(where)}`).toEqual(before);
+      }
+    }
+  });
 });

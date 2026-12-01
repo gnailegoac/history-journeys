@@ -164,13 +164,28 @@ export interface RouteLineStyle {
   widthPx: number;
 }
 
-/** 小像（沙盘上标出人物在哪的那个泥人）各段的颜色，'#rrggbb'：底座的面、底座的边、袍子、头、帽子。 */
+/** 小像的一圈：[半径, 高]。模型从脚到帽顶高 1。 */
+export type PieceRing = readonly [number, number];
+
+/** 小像的一段：用哪一种颜色（PieceStyle 里颜色的名字）、一圈分几段、从下到上的几圈。 */
+export type PiecePart = readonly ['base' | 'rim' | 'robe' | 'head' | 'cap', number, readonly PieceRing[]];
+
+/**
+ * 小像（沙盘上标出人物在哪的那个泥人）长什么样：各段的颜色和形状。它是这位人物的东西，一种时代样式一个。
+ * 颜色是 '#rrggbb'：底座的面、底座的边、身上的衣服（长袍，或者长外套）、头、帽子。
+ * parts 是形状：一圈一圈转出来的各段，照从下到上的先后（画也照这个先后）；怎么造在 ./piece.ts。
+ * px 是平着看时从脚到帽顶多少像素（斜着看矮一些：乘上倾角的正弦，近处的再高出一点）。不写是 49.9（./piece.ts 的 PIECE_PX）。
+ * 一座沙盘各节的倾角不一样，这个数照它看得最斜的一节定：读者点了“试试立体的沙盘”以后按钮下面那一行话留着，
+ * 那一行话下面只给他的头留了 36 像素（src/styles/stage.css 的 --notice-head），哪一节里他都不能比这高。
+ */
 export interface PieceStyle {
   base: string;
   rim: string;
   robe: string;
   head: string;
   cap: string;
+  parts: readonly PiecePart[];
+  px?: number;
 }
 
 /** 造出来的装裱和座子（沙盘四周的一圈边和底下的座）。 */
@@ -227,7 +242,7 @@ export interface TableStyle {
   route?: RouteStyle;
   /** 装裱和座子。 */
   stand: StandStyle;
-  /** 小像的颜色。它是这位人物的东西，颜色跟着时代样式走，不从页面的样式表里取。这种样式还没有小像时不写。 */
+  /** 小像的颜色和形状。它是这位人物的东西，跟着时代样式走，不从页面的样式表里取。这种样式还没有小像时不写。 */
   piece?: PieceStyle;
 }
 

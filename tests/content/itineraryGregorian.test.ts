@@ -9,8 +9,11 @@ import { describe, expect, it } from 'vitest';
 import type { Itinerary, ItineraryMoment, ItineraryStretch } from '../../src/domain/itinerary';
 import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
+import { madeUpRouteOf } from '../stage/support/madeUpRoute';
+import { style as madeUpStyle } from '../stage/support/madeUpStyle';
 import { ROUTE_SPOT_CLEAR_DEFAULT_KM, ROUTE_SPOT_CLEAR_KM, routeSpotClearKm } from '../stage/support/routeFacts';
 import { PLACING_SHARED_PERIOD, PLACING_SQUEEZED, PLACING_TWO_PERIODS, barText, gregorianIso, projectItinerary } from '../support/itineraryTool';
+import { tableViews } from '../support/itineraryViews';
 import { FIRST_SAYS_MAX, GREGORIAN_LABEL_MAX, GREGORIAN_SAYS_MAX, SIZES_BLOCK_MIN_S, dayNumbers, feastDays, formProblems, hasMonth, hasYear, shortenings, timeProblem, widthOf } from './itineraryGregorian';
 import {
   DATINGS,
@@ -44,6 +47,11 @@ const read = (name: string): string => texts[`./fixtures/gregorian/${DIR}/${name
 const FIGURE = JSON.parse(read('figure.json')) as Figure;
 const ROUTE = JSON.parse(read('scenes/route.json')) as RouteScene;
 const GOOD = JSON.parse(read('itinerary.json')) as Itinerary;
+/**
+ * 样本的全程沙盘各节的镜头（工具照它算 wide、playIn）。样本自己没有带地形文件：地面借编出来的那一座沙盘的
+ *（tests/content/fixtures/made-up/，同一个范围、同一张高程网格），样式是编出来的那一种。样本不在 content/ 里，校验取不到它的镜头，这里交进去。
+ */
+const VIEWS = tableViews(madeUpRouteOf(ROUTE), madeUpStyle);
 
 /** 样本的一个抄本。 */
 const copyOf = (): Itinerary => JSON.parse(read('itinerary.json')) as Itinerary;
@@ -84,9 +92,9 @@ function check(copy: Itinerary, options: { keepBar?: boolean; route?: RouteScene
     [`${DIR}/figure.json`]: read('figure.json'),
     [`${DIR}/scenes/route.json`]: JSON.stringify(route),
     [FILE]: JSON.stringify(copy),
-    [BAR]: options.keepBar ? read('itinerary.bar.json') : barText(projectItinerary(copy, FIGURE, route)),
+    [BAR]: options.keepBar ? read('itinerary.bar.json') : barText(projectItinerary(copy, FIGURE, route, VIEWS)),
   };
-  return validateItinerary(files, DIR, FIGURE);
+  return validateItinerary(files, DIR, FIGURE, VIEWS);
 }
 type Change = (copy: Itinerary) => void;
 const changed = (change: Change): Itinerary => {
@@ -1039,6 +1047,25 @@ describe('规则 22 九 年月的表、十 时间轴用的那一份（公历）'
       [BAR]: barText(projectItinerary(GOOD, FIGURE)),
     };
     expect(read('itinerary.bar.json')).not.toBe(files[BAR]);
-    expect(validateItinerary(files, DIR, FIGURE).map((v) => [v.file, v.problem])).toEqual([[BAR, said('运行 npm run itinerary 重做')]]);
+    expect(validateItinerary(files, DIR, FIGURE, VIEWS).map((v) => [v.file, v.problem])).toEqual([[BAR, said('运行 npm run itinerary 重做')]]);
+  });
+
+  it('全程沙盘写了 stop-years 的时候，工具照镜头算的 wide、playIn 也在比的里面：那一份要是没有照镜头做（少了这两样），交了镜头就通不过；没有交镜头、content/ 里又没有这位人物的沙盘的，这两样不比', () => {
+    const files: ContentFiles = {
+      [`${DIR}/figure.json`]: read('figure.json'),
+      [`${DIR}/scenes/route.json`]: read('scenes/route.json'),
+      [FILE]: read('itinerary.json'),
+      [BAR]: barText(projectItinerary(GOOD, FIGURE, ROUTE)),
+    };
+    // 样本旁边的那一份是照镜头做的：里面有 wide，也有 playIn
+    expect(read('itinerary.bar.json')).toContain('"wide":true');
+    expect(read('itinerary.bar.json')).toContain('"playIn":"whole"');
+    expect(files[BAR]).not.toContain('"wide"');
+    expect(files[BAR]).not.toContain('"playIn"');
+    expect(validateItinerary(files, DIR, FIGURE, VIEWS).map((v) => [v.file, v.problem])).toEqual([[BAR, said('运行 npm run itinerary 重做')]]);
+    expect(validateItinerary(files, DIR, FIGURE)).toEqual([]);
+    // 反过来：样本旁边的那一份，不交镜头去比（比的是没有这两样的），通不过
+    expect(validateItinerary({ ...files, [BAR]: read('itinerary.bar.json') }, DIR, FIGURE).map((v) => v.file)).toEqual([BAR]);
+    expect(validateItinerary({ ...files, [BAR]: read('itinerary.bar.json') }, DIR, FIGURE, VIEWS)).toEqual([]);
   });
 });

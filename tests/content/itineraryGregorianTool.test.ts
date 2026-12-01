@@ -1,13 +1,17 @@
 // 行迹的工具里公历的那一段（tests/support/itineraryTool.ts 第四段）和核对原话的工具（tests/support/itineraryCopies.ts）自己的测试：
 //   公历的日子算得对不对（对着另一种算法、对着知道的几天）；年月的表；头尾和路上各处排在哪（一种情形一个编出来的小行迹）；
 //   做出来的那一份（样本的那一份就是工具做的；新添的字段只在手写的那一份有的时候才写；苏轼的那一份一个字节不变）；
+//   照镜头算的两样（wide、playIn，工具的第五段）：样本的那一份里是哪几段、为什么；规矩一条一条用编出来的回答查；
 //   原话在抄本里找得到找不到（对着样本旁边那几页编出来的抄本）。
 // 规则 22 的公历查法，测试在 itineraryGregorian.test.ts。
 
 import { describe, expect, it } from 'vitest';
-import type { Itinerary, ItineraryMoment, ItineraryStretch, ItineraryWaypoint } from '../../src/domain/itinerary';
+import type { Itinerary, ItineraryBar, ItineraryMoment, ItineraryStretch, ItineraryWaypoint } from '../../src/domain/itinerary';
 import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
+import type { PiecePlace } from '../../src/stage/types';
+import { madeUpRouteOf } from '../stage/support/madeUpRoute';
+import { style as madeUpStyle } from '../stage/support/madeUpStyle';
 import { checkCopies, copiesFailed, copiesReport, filesOf, findPassage, indexNotUsed, plainText } from '../support/itineraryCopies';
 import {
   PLACING_SHARED_PERIOD,
@@ -25,8 +29,13 @@ import {
   placeInstants,
   placeNameOf,
   projectItinerary,
+  stretchPlaces,
+  VIEW_ROAD_STEPS,
+  viewFields,
   weekdayOf,
 } from '../support/itineraryTool';
+import { BAR_PANES, footInside, tableViews } from '../support/itineraryViews';
+import type { BarViews } from '../support/itineraryViews';
 import { feastDays, gregorianPlacingProblems, relativeDays } from './itineraryGregorian';
 
 const texts = import.meta.glob<string>('./fixtures/gregorian/**/*.{json,txt}', { query: '?raw', import: 'default', eager: true });
@@ -36,6 +45,11 @@ const FIGURE = JSON.parse(read('figure.json')) as Figure;
 const ROUTE = JSON.parse(read('scenes/route.json')) as RouteScene;
 const GOOD = JSON.parse(read('itinerary.json')) as Itinerary;
 const copyOf = (): Itinerary => JSON.parse(read('itinerary.json')) as Itinerary;
+/**
+ * 样本的全程沙盘各节的镜头（工具照它算 wide、playIn）。样本自己没有带地形文件：地面借编出来的那一座沙盘的
+ *（tests/content/fixtures/made-up/，同一个范围、同一张高程网格），样式是编出来的那一种。
+ */
+const VIEWS = tableViews(madeUpRouteOf(ROUTE), madeUpStyle);
 /** 样本旁边那几页编出来的抄本：相对 pages/ 的路径 → 文件里的字。 */
 const PAGES: Record<string, string> = Object.fromEntries(
   Object.entries(texts)
@@ -335,7 +349,7 @@ describe('头尾和路上各处排在哪（公历）：placeInstants', () => {
 // ---------------------------------------------------------------- 做出来的那一份
 
 describe('时间轴用的那一份（公历）', () => {
-  const made = projectItinerary(GOOD, FIGURE, ROUTE);
+  const made = projectItinerary(GOOD, FIGURE, ROUTE, VIEWS);
 
   it('样本旁边的那一份就是工具现在做出来的', () => {
     expect(read('itinerary.bar.json')).toBe(barText(made));
@@ -402,9 +416,195 @@ describe('时间轴用的那一份（公历）', () => {
     const committed = firstFigure['/content/figures/su-shi/itinerary.bar.json'];
     expect(barText(projectItinerary(itinerary, figure, route))).toBe(committed);
     expect(barText(projectItinerary(itinerary, figure))).toBe(committed);
+    // 他的全程沙盘没有写 stop-years：交了镜头（哪怕说哪一处都装不下）也不照它算，还是那一份
+    expect(barText(projectItinerary(itinerary, figure, route, { holds: () => false }))).toBe(committed);
+    expect(barText(projectItinerary(itinerary, figure, route, VIEWS))).toBe(committed);
     const bar = JSON.parse(committed) as Record<string, unknown>;
     expect(Object.keys(bar)).toEqual(['day0', 'name', 'years', 'first', 'last', 'stretches']);
-    expect((bar.stretches as Record<string, unknown>[]).some((s) => 'name' in s)).toBe(false);
+    expect((bar.stretches as Record<string, unknown>[]).some((s) => 'name' in s || 'wide' in s || 'playIn' in s)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------- 照镜头算的两样
+
+describe('时间轴用的那一份：工具照镜头和地面算的 wide、playIn（全程沙盘写了 stop-years 的才算）', () => {
+  const made = projectItinerary(GOOD, FIGURE, ROUTE, VIEWS);
+  const index = (id: string): number => made.stretches.findIndex((s) => s.id === id);
+  /** 一份抄本，换几个数（给编出来的回答用：不碰样本）。 */
+  const withSizes = (sizes: Partial<NonNullable<ItineraryBar['sizes']>>): ItineraryBar => {
+    const bar = JSON.parse(JSON.stringify(projectItinerary(GOOD, FIGURE, ROUTE))) as ItineraryBar;
+    bar.sizes = { ...(bar.sizes as NonNullable<ItineraryBar['sizes']>), ...sizes };
+    return bar;
+  };
+  const marks = (bar: ItineraryBar, views: BarViews) => {
+    const { wide, playIn } = viewFields(bar, views);
+    return { wide: bar.stretches.filter((_, i) => wide[i]).map((s) => s.id), playIn: bar.stretches.flatMap((s, i) => (playIn[i] !== undefined ? [[s.id, playIn[i]]] : [])) };
+  };
+
+  it('样本的那一份：从丑泉回子城的那一段路（s04）写了 wide；头两截播放起来都不满五秒，头一段各写了 playIn——都是 "whole"；这两样写在一段的最后；没有给镜头、沙盘没有写 stop-years 的，一样也不写', () => {
+    expect(made.stretches.filter((s) => s.wide !== undefined).map((s) => [s.id, s.wide])).toEqual([['s04', true]]);
+    expect(made.stretches.filter((s) => s.playIn !== undefined).map((s) => [s.id, s.playIn])).toEqual([
+      ['s01', 'whole'],
+      ['s02', 'whole'],
+    ]);
+    expect(Object.keys(made.stretches[index('s04')]).slice(-1)).toEqual(['wide']);
+    expect(Object.keys(made.stretches[index('s01')]).slice(-1)).toEqual(['playIn']);
+    const none = (bar: ItineraryBar): boolean => bar.stretches.every((s) => s.wide === undefined && s.playIn === undefined);
+    expect(none(projectItinerary(GOOD, FIGURE, ROUTE))).toBe(true);
+    expect(none(projectItinerary(GOOD, FIGURE, undefined, VIEWS))).toBe(true);
+    const plain = JSON.parse(read('scenes/route.json')) as RouteScene;
+    delete plain.roads.stopShows;
+    expect(none(projectItinerary(GOOD, FIGURE, plain, VIEWS))).toBe(true);
+    // 这两样以外，同不照镜头做出来的一个字不差
+    const bare = made.stretches.map(({ wide: _wide, playIn: _playIn, ...rest }) => rest);
+    expect(bare).toEqual(projectItinerary(GOOD, FIGURE, ROUTE).stretches);
+  });
+
+  it('为什么是 s04：那一段路从丑泉起，子城那一节在两种窄的栏上装不下它的起头——别的十段，子城、丑泉各自的那一节在十一种栏上都装得下', () => {
+    const outside = (id: string): string[] => {
+      const i = index(id);
+      const section = VIEWS.sectionOf(made.stretches[i].group);
+      return BAR_PANES.filter((pane) => stretchPlaces(made, i).some((where) => !footInside(VIEWS.figure(section, pane, where, 0) ?? { x: -1, y: -1 }, pane))).map((pane) => pane.name);
+    };
+    // 问的是带时间轴的这十一种栏（工具、校验的第十句、照沙盘查小像的测试用的都是这一份）：人物页的四种，首页宽屏上的两种，别的竖着拿的平板五种
+    expect(BAR_PANES.map((pane) => pane.name)).toEqual([
+      '940 × 900，带时间轴',
+      '584 × 768，带时间轴',
+      '768 × 669，带时间轴',
+      '1024 × 861，带时间轴',
+      '800 × 900，带时间轴',
+      '553 × 768，带时间轴',
+      '744 × 730，带时间轴',
+      '800 × 813，带时间轴',
+      '810 × 701，带时间轴',
+      '820 × 757，带时间轴',
+      '834 × 765，带时间轴',
+    ]);
+    expect(outside('s04')).toEqual(['584 × 768，带时间轴', '553 × 768，带时间轴']);
+    for (const s of made.stretches) if (s.id !== 's04') expect(outside(s.id), s.id).toEqual([]);
+    // 那一段路的起头（丑泉）在外面，走到头（子城）在里面
+    const places = stretchPlaces(made, index('s04'));
+    expect(VIEWS.holds('zi', places[0])).toBe(false);
+    expect(VIEWS.holds('zi', places[places.length - 1])).toBe(true);
+    expect(VIEWS.holds('chou', places[0])).toBe(true);
+    // 沙盘上没有的地方算装不下
+    expect(VIEWS.holds('zi', { on: 'place', place: 'no-such-place' })).toBe(false);
+    // “装得下”说的是脚在沙盘的那一块里——四边留出来的空以内：出了左边、右边，在按钮那一排上面，落到时间轴底下，都不算；正在边上的算
+    for (const pane of BAR_PANES) {
+      const [left, right, top, bottom] = [pane.insets.left, pane.size.width - pane.insets.right, pane.insets.top, pane.size.height - pane.insets.bottom];
+      const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+      expect(bottom, pane.name).toBeLessThan(pane.size.height - 90);
+      expect(footInside(middle, pane), pane.name).toBe(true);
+      expect(footInside({ x: left - 1, y: middle.y }, pane), pane.name).toBe(false);
+      expect(footInside({ x: right + 1, y: middle.y }, pane), pane.name).toBe(false);
+      expect(footInside({ x: middle.x, y: top - 1 }, pane), pane.name).toBe(false);
+      expect(footInside({ x: middle.x, y: bottom + 1 }, pane), pane.name).toBe(false);
+      expect(footInside({ x: left, y: top }, pane), pane.name).toBe(true);
+      expect(footInside({ x: right, y: bottom }, pane), pane.name).toBe(true);
+    }
+  });
+
+  it('他在一段里站过哪里：站着的一段是他的那一处；路上的一段是沿着走的六十五处，头一处在起头、最后一处在尽头，路上有日子的那一处把它分成两程；沙盘上没有他的一段一处也没有', () => {
+    expect(VIEW_ROAD_STEPS).toBe(64);
+    expect(stretchPlaces(made, index('s01'))).toEqual([{ on: 'place', place: 'p-zi' }]);
+    expect(stretchPlaces(made, index('s06'))).toEqual([{ on: 'place', place: 'p-yin', name: '寅镇' }]);
+    expect(stretchPlaces(made, index('s09')).map((where) => where.on)).toEqual(['spot']);
+    const road = stretchPlaces(made, index('s02')) as Extract<PiecePlace, { on: 'road' }>[];
+    expect(road).toHaveLength(65);
+    expect(road.every((where) => where.on === 'road')).toBe(true);
+    expect([road[0].from, road[0].k]).toEqual(['start', 0]);
+    expect([road[64].to, road[64].k]).toEqual(['end', 1]);
+    // 卯村那一处（第 703.5 天）以前从起头走到它，以后从它走到尽头
+    expect(road.filter((where) => where.from === 'start').length).toBeGreaterThan(20);
+    expect(road.filter((where) => where.to === 'end').length).toBeGreaterThan(20);
+    expect(road.every((where, k) => k === 0 || where.from !== road[k - 1].from || where.k >= road[k - 1].k)).toBe(true);
+    const off: ItineraryBar = { ...made, stretches: [{ id: 'x', look: 'off', label: '', says: '', until: 10 }] };
+    expect(stretchPlaces(off, 0)).toEqual([]);
+  });
+
+  it('wide：一段落在一站讲的年月里、那一站的那一节装不下他站过的哪一处，就写；问的是这一段自己那一站的那一节，路上的一段六十五处都问到；不在哪一站年月里的一段不问', () => {
+    const asked: [string, string][] = [];
+    const all: BarViews = {
+      holds: (stop, where) => {
+        asked.push([stop, where.on]);
+        return true;
+      },
+    };
+    const bar = withSizes({ runMin: 14 });
+    expect(marks(bar, all)).toEqual({ wide: [], playIn: [] });
+    // 每一段问的都是它自己那一站；站着的问一处，路上的问六十五处
+    const count = (stop: string, on: string): number => asked.filter((item) => item[0] === stop && item[1] === on).length;
+    expect(count('zi', 'place')).toBe(5);
+    expect(count('zi', 'spot')).toBe(1);
+    expect(count('zi', 'road')).toBe(65 * 3);
+    expect(count('chou', 'place')).toBe(1);
+    expect(count('chou', 'road')).toBe(65);
+    expect(asked.length).toBe(5 + 1 + 65 * 3 + 1 + 65);
+    // 只有一处装不下：站在寅镇的那一段；路上只有一处装不下也算
+    expect(marks(bar, { holds: (_stop, where) => !(where.on === 'place' && where.place === 'p-yin') }).wide).toEqual(['s06']);
+    let n = 0;
+    expect(marks(bar, { holds: (stop, where) => !(stop === 'chou' && where.on === 'road' && ++n === 40) }).wide).toEqual(['s02']);
+    // 不在哪一站年月里的一段：不问，也不写
+    const loose: ItineraryBar = { ...bar, stretches: bar.stretches.map((s) => (s.id === 's06' ? (({ group: _group, ...rest }) => rest)(s) : s)) };
+    expect(marks(loose, { holds: () => false }).wide).toEqual(bar.stretches.filter((s) => s.id !== 's06').map((s) => s.id));
+  });
+
+  it('playIn：从头播起一截一截走——播得满五秒的一截不写，眼前换成它那一站的那一节；不满的一截写在头一段上：眼前是某一站的那一节、这一截的每一段它又都装得下，写那一站，不然写 "whole"，从这里起眼前是全程', () => {
+    const yes: BarViews = { holds: () => true };
+    // 样本的数：三截是 11、11、13.9 个单位，每秒 2.5 个——头两截 4.4 秒，不满；一开头眼前是全程，所以都是 whole
+    expect(marks(withSizes({}), yes).playIn).toEqual([
+      ['s01', 'whole'],
+      ['s02', 'whole'],
+    ]);
+    // 每一截至少 12.5 个单位（正好五秒）：都算播得满，一处也不写；差一点（12.49）就不满
+    expect(marks(withSizes({ runMin: 12.5 }), yes).playIn).toEqual([]);
+    expect(marks(withSizes({ runMin: 12.49 }), yes).playIn).toEqual([
+      ['s01', 'whole'],
+      ['s02', 'whole'],
+    ]);
+    // 头一截播得满（住在一站的年月画宽些，不设最窄）：眼前是子城那一节；丑泉那一截不满，子城那一节装得下它的每一段——留在子城那一节
+    const long = withSizes({ units: [1.25, 1.5, 10, 1, 1.25], runMin: 0 });
+    expect(marks(long, yes).playIn).toEqual([['s02', 'zi']]);
+    // 丑泉那一截里有一处子城那一节装不下（住在丑泉的那一段）：换到全程
+    expect(marks(long, { holds: (stop, where) => !(stop === 'zi' && where.on === 'place' && where.place === 'p-chou') }).playIn).toEqual([['s02', 'whole']]);
+    // 问“留不留”的时候问的是眼前那一站的那一节（子城），不是这一截自己那一站的（丑泉）
+    const seen = new Set<string>();
+    marks(long, {
+      holds: (stop, where) => {
+        if (where.on === 'place' && where.place === 'p-chou') seen.add(stop);
+        return true;
+      },
+    });
+    expect([...seen].sort()).toEqual(['chou', 'zi']);
+    // 走出各站的年月以后眼前是全程：丑泉那一截前面隔着一段不在哪一站年月里的，就不留在子城那一节了
+    const gap: ItineraryBar = { ...long, stretches: long.stretches.flatMap((s) => (s.id === 's02' ? [{ id: 'gap', look: 'off' as const, label: '', says: '', until: 703 }, s] : [s])) };
+    expect(marks(gap, yes).playIn).toEqual([['s02', 'whole']]);
+  });
+
+  it('playIn：写了 "whole" 以后眼前就是全程——接着的一截不满五秒，哪怕原来那一站的那一节装得下它，也不写那一站，还是 "whole"（文件里写的同播放时真的摆的一样）', () => {
+    // 头一截播得满（眼前是子城那一节）；丑泉那一截不满，里面住在丑泉的那一段子城那一节装不下——换到全程
+    const long = withSizes({ units: [1.25, 1.5, 10, 1, 1.25], runMin: 0 });
+    const run = long.stretches.filter((s) => s.group === 'chou');
+    const first = long.stretches.findIndex((s) => s.group === 'chou');
+    const from = long.stretches[first - 1].until;
+    const end = run[run.length - 1].until;
+    // 接着添一截（编出来的一站“yin”）：只有一段路，照丑泉那一截的头一段路抄，日子往后挪到那一截的后面——一段路播起来不满五秒
+    const road = run[0];
+    expect(road.ways).toBeDefined();
+    const shift = end - from;
+    const extra = { ...road, id: 'x01', group: 'yin', until: road.until + shift, ...(road.legs ? { legs: road.legs.map(([at, day]): [[number, number], number] => [at, day + shift]) } : {}) };
+    const life: ItineraryBar = { ...long, stretches: [...long.stretches.slice(0, first + run.length), extra] };
+    // 子城那一节装得下每一段路，只装不下住在丑泉的那一段
+    const notChou: BarViews = { holds: (stop, where) => !(stop === 'zi' && where.on === 'place' && where.place === 'p-chou') };
+    expect(marks(life, notChou).playIn).toEqual([
+      ['s02', 'whole'],
+      ['x01', 'whole'],
+    ]);
+    // 对照：丑泉那一截子城那一节装得下的话，两截都留在子城那一节
+    expect(marks(life, { holds: () => true }).playIn).toEqual([
+      ['s02', 'zi'],
+      ['x01', 'zi'],
+    ]);
   });
 });
 

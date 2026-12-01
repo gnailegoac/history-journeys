@@ -40,6 +40,8 @@ import {
   projectItinerary,
 } from '../support/itineraryTool';
 import type { LunarYear } from '../support/itineraryTool';
+import { contentViews } from '../support/itineraryViews';
+import type { BarViews } from '../support/itineraryViews';
 import {
   FIRST_SAYS_MAX,
   GREGORIAN_ABSENT,
@@ -1371,10 +1373,11 @@ export function checkItineraryYears(itinerary: Itinerary, file: string): Violati
  * 规则 22 十 时间轴用的那一份（itinerary.bar.json）：在，而且和工具现在照手写的那一份和人物的名字做出来的一字不差。
  * 它是工具做的，不手改；手写的那一份改了，要运行 npm run itinerary 重做，再一起提交。
  * route 是这位人物的全程沙盘（工具做那一份的时候也读它：写了 roads.stopShows: "stop-years" 的沙盘上多出来的 name 也在比的里面）。
+ * views 是这座沙盘各节的镜头（工具照它算 wide、playIn；只有写了 stop-years 的沙盘用得着）：给了的，那两样也在比的里面。
  */
-export function checkItineraryBar(itinerary: Itinerary, figure: Pick<Figure, 'name'>, files: ContentFiles, barFile: string, route?: Pick<RouteScene, 'places' | 'roads'>): Violation[] {
+export function checkItineraryBar(itinerary: Itinerary, figure: Pick<Figure, 'name'>, files: ContentFiles, barFile: string, route?: Pick<RouteScene, 'places' | 'roads'>, views?: BarViews): Violation[] {
   if (!has(files, barFile)) return [bad(barFile, '', '没有这个文件：运行 npm run itinerary，把做出来的文件一起提交')];
-  const want = barText(projectItinerary(itinerary, figure, route));
+  const want = barText(projectItinerary(itinerary, figure, route, views));
   return files[barFile].replace(/^﻿/, '').replace(/\r\n?/g, '\n') === want ? [] : [bad(barFile, '', '和手写的那一份（itinerary.json）现在做出来的不一样：它是工具做的，不要手改；运行 npm run itinerary 重做，再提交')];
 }
 
@@ -1404,8 +1407,11 @@ export function checkItinerary(itinerary: Itinerary, file: string, figure: Pick<
  * 所以没有行迹的人物在这里一处也不报；只有工具做的那一份、没有手写的那一份，报。
  * 格式有问题时别的先不查；前九句有问题时，第十句（工具做的那一份新不新）先不查：照一份还不对的行迹做出来的东西比不出什么。
  * 全程沙盘的场景文件自己读不出来、格式不对的，这里不查（那边会报）。
+ * views 是这座全程沙盘各节的镜头（第十句用：工具照它算 wide、playIn）。不给的时候，沙盘写了 roads.stopShows: "stop-years" 的
+ * 照人物的 id 到 content/ 里取（tests/support/itineraryViews.ts 的 contentViews：读磁盘上的场景和地形文件）；content/ 里没有这位人物的
+ *（测试里编出来的）就没有镜头，那两样不比——这样的测试自己把镜头交进来。
  */
-export function validateItinerary(files: ContentFiles, dir: string, figure: Figure): Violation[] {
+export function validateItinerary(files: ContentFiles, dir: string, figure: Figure, views?: BarViews): Violation[] {
   const file = `${dir}/${ITINERARY_FILE}`;
   const barFile = `${dir}/${ITINERARY_BAR_FILE}`;
   const routeFile = `${dir}/scenes/${ROUTE_SCENE_ID}.json`;
@@ -1422,7 +1428,7 @@ export function validateItinerary(files: ContentFiles, dir: string, figure: Figu
   const itinerary = read.data as Itinerary;
   const route = routeRead.data as RouteScene;
   const found = checkItinerary(itinerary, file, figure, route, routeFactsOf(figure));
-  return found.length > 0 ? found : checkItineraryBar(itinerary, figure, files, barFile, route);
+  return found.length > 0 ? found : checkItineraryBar(itinerary, figure, files, barFile, route, views ?? (route.roads.stopShows === 'stop-years' ? contentViews(figure.id) : undefined));
 }
 
 /** 一位人物的全程沙盘自己的数，交给 checkItinerary 的那一组（键是“人物/route”）。 */

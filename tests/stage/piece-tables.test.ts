@@ -1,0 +1,826 @@
+// 小像，照沙盘一座一座查：content/ 里每一座样式写了小像的全程沙盘。在 Node 里跑，不要浏览器。
+// 头一位人物的小像另有它自己的一个文件（./piece.test.ts：他的数、他的地名，题签怎么让开他）；这里查的是哪一座沙盘的小像都要有的几样：
+//   形状是样式里写的（src/stage/three/internal.ts 的 PieceStyle.parts），照着造出来是一个网格、不超过三百个三角形，从脚到帽顶高 1，最宽的是底座；
+//   第二种形状（彩绘地形模型那一种样式的：长外套、窄檐圆帽）是定下来的那个样子，颜色都是那一套里本来就有的；
+//   多大是样式里的一个数（px，不写是 49.9）。多高照沙盘程序自己的量法量（脚下那一点和帽顶各投到画面上一次）；写了 px 的那一个数是怎么取的
+//   （一像素高的小像最高的地方乘上去不超过 36 的最大的整数）、照沙盘程序的量法他真的多高，两样分开查、分开印。
+// 后一半照行迹一座一座查：content/ 里每一位有行迹的人物的全程沙盘，再加一座编出来的（公历的短行迹，tests/content/fixtures/gregorian/，
+// 地面借编出来的那一座沙盘的，题签是平着的纸条）：
+//   他站在一个带着名字的地名点上、眼前这一节又没有它的题签的时候（和站在线上没有立名字的一处的时候），旁边立出那个名字——题签的摆法真的摆得出来，
+//   不压着他，离他不远；别的题签不压着他；
+//   时间轴停得住的每一处（站着的各段；路上的各段每八分之一一处），看的是停在那里时摆的那一节（头一天另外还有页面刚打开时摆的全程）：
+//   有点的题签没有一条压着他；头一天和他站在一站自己的地名点上的各段，连没有点的名字（一座山脉、一片海的名字，它不让开他）也不压着他本人；
+//   别处压着的连数印出来；
+//   时间轴停在每一段的时候摆的那一节（写了 wide 的一段看全程）装得下他：他站过的每一处、走过的每一趟路上，脚都在沙盘的那一块里，
+//   人不被栏的边切掉，头往上探进按钮那一行不超过 26 像素；按钮下面多一行话的时候，整个人在那一行话的下面；
+//   停着的时候他多高印出来——样式里写了 px 的，停着的时候哪一处都不超过 36 像素，px 多 1 就有地方超过。
+//   （头一位人物的这几条原来只在 ./piece.test.ts 里照他的沙盘查；那几条还在，这里是照每一座有行迹的沙盘查的同一件事。）
+// 真的：样式（登记表里的那一份）、小像的模型（src/stage/three/piece.ts）、全程沙盘的场景和算出来的地面、镜头（src/stage/three/rig.ts 的 placeCamera）、
+// 行迹（时间轴用的那一份）、页面那一边“这一段站在哪”（src/timebar/barWhere.ts）、立不立名字的规矩（src/stage/pieceWhere.ts 的 pieceName）、
+// 题签的两种摆法（竖着的 placeStrips，平着的 placeSlips）和“让开小像”的那一个（placeAround.ts）。平着的纸条只摆在地面的四个角围成的那一块里面：
+// 沙盘程序每一帧把这四个角交给它（rig.ts 的 groundCorners），这里摆的每一回也交。
+
+import { Color, PerspectiveCamera } from 'three';
+import { describe, expect, it } from 'vitest';
+import type { ItineraryBar } from '../../src/domain/itinerary';
+import type { NamesMode, RouteScene, RouteSection } from '../../src/domain/scene';
+import type { StripInput, StripPlacement } from '../../src/stage/overlay';
+import type { LabelKind } from '../../src/stage/overlay/types';
+import { NAME_LEADER_MAX_PX, PIECE_NAME, aroundPiece, leavesAt } from '../../src/stage/overlay/placeAround';
+import { slipKit } from '../../src/stage/overlay/slips';
+import { pieceName } from '../../src/stage/pieceWhere';
+import { labelKind } from '../../src/stage/styles';
+import type { PiecePart, PieceStyle } from '../../src/stage/three/internal';
+import { PIECE_PX, buildPiece } from '../../src/stage/three/piece';
+import { centreShift, equivalentDistance, placeCamera, project } from '../../src/stage/three/rig';
+import type { PiecePlace, StageInsets } from '../../src/stage/types';
+import { sectionAt } from '../../src/timebar/barState';
+import { whereInStretch } from '../../src/timebar/barWhere';
+import { stretchPlaces } from '../support/itineraryTool';
+import { BAR_PANES, contentViews, footInside, tableViews, underNotice } from '../support/itineraryViews';
+import type { BarPane, TableViews } from '../support/itineraryViews';
+import { readBytes } from '../support/readBytes';
+import { madeUpRouteOf } from './support/madeUpRoute';
+import { style as madeUpStyle } from './support/madeUpStyle';
+import { realRouteScene, realSceneKeys } from './support/realScenes';
+import { NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES } from './support/standardPanes';
+import { labelSize, routeSectionStrips, stripSizeKind } from './support/stripSizes';
+import { styleFor } from './support/styles';
+
+/** content/ 里样式写了小像的全程沙盘（“人物/route”），和它的小像。 */
+const TABLES: { key: string; piece: PieceStyle }[] = realSceneKeys('route').flatMap((key) => {
+  const piece = styleFor(realRouteScene(key).scene.style).piece;
+  return piece ? [{ key, piece }] : [];
+});
+const KEYS = TABLES.map((table) => table.key);
+const pieceOf = (key: string): PieceStyle => (TABLES.find((table) => table.key === key) as { piece: PieceStyle }).piece;
+const lightOf = (key: string): [number, number, number] => styleFor(realRouteScene(key).scene.style).light('day').dir;
+
+/** 一段里最宽的一圈的半径、最低和最高的一圈的高。 */
+const widest = (part: PiecePart): number => Math.max(...part[2].map((ring) => ring[0]));
+const lowest = (part: PiecePart): number => Math.min(...part[2].map((ring) => ring[1]));
+const highest = (part: PiecePart): number => Math.max(...part[2].map((ring) => ring[1]));
+const partOf = (piece: PieceStyle, colour: PiecePart[0]): PiecePart => {
+  const found = piece.parts.filter((part) => part[0] === colour);
+  if (found.length !== 1) throw new Error(`小像的形状里“${colour}”这种颜色的段有 ${found.length} 个，该是正好一个`);
+  return found[0];
+};
+/** 深浅照红绿蓝三个数加起来比。 */
+const sum = (hex: string): number => [1, 3, 5].reduce((total, i) => total + parseInt(hex.slice(i, i + 2), 16), 0);
+
+describe('每一座全程沙盘的小像：形状是样式里写的', () => {
+  it('两位人物的全程沙盘，样式里都写了小像', () => {
+    expect(KEYS).toEqual(['goethe/route', 'su-shi/route']);
+  });
+
+  it.each(KEYS)('%s：一个网格、一批画完，不超过 300 个三角形；从脚到帽顶高 1，最宽的地方是底座（半径 0.2），头和帽子都没有超出去', (key) => {
+    const piece = buildPiece(pieceOf(key), lightOf(key));
+    const index = piece.mesh.geometry.getIndex();
+    const triangles = (index?.count ?? 0) / 3;
+    expect(triangles).toBeGreaterThan(100);
+    expect(triangles).toBeLessThanOrEqual(300);
+    expect(Array.isArray(piece.mesh.material)).toBe(false);
+    const position = piece.mesh.geometry.getAttribute('position');
+    let top = -Infinity;
+    let bottom = Infinity;
+    let wide = 0;
+    for (let i = 0; i < position.count; i++) {
+      top = Math.max(top, position.getY(i));
+      bottom = Math.min(bottom, position.getY(i));
+      wide = Math.max(wide, Math.hypot(position.getX(i), position.getZ(i)));
+    }
+    expect(top).toBeCloseTo(1, 6);
+    expect(bottom).toBeCloseTo(0, 6);
+    expect(wide).toBeCloseTo(0.2, 6);
+    piece.dispose();
+    console.log(`${key} 的小像：${triangles} 个三角形`);
+  });
+
+  it.each(KEYS)('%s：各段照从下到上的先后——底座的边、底座的面、身上的衣服、头、帽子，每一种颜色正好一段；每一段里一圈比一圈高（或者一样高），头一段从地上起，最后一段在顶上收拢', (key) => {
+    const { parts } = pieceOf(key);
+    expect(parts.map((part) => part[0])).toEqual(['rim', 'base', 'robe', 'head', 'cap']);
+    for (const [colour, sides, rings] of parts) {
+      expect(sides, colour).toBeGreaterThanOrEqual(8);
+      expect(rings.length, colour).toBeGreaterThanOrEqual(2);
+      rings.forEach(([radius, height], i) => {
+        expect(radius, `${colour} 第 ${i} 圈`).toBeGreaterThanOrEqual(0);
+        if (i > 0) expect(height, `${colour} 第 ${i} 圈`).toBeGreaterThanOrEqual(rings[i - 1][1]);
+      });
+    }
+    expect(lowest(parts[0])).toBe(0);
+    // 底座：边是直的一圈，最宽；面从边上收到衣服的下摆
+    expect(parts[0][2].map((ring) => ring[0])).toEqual([0.2, 0.2]);
+    expect(parts[1][2][0]).toEqual([0.2, highest(parts[0])]);
+    // 帽子在顶上收拢成一点
+    const last = parts[parts.length - 1][2];
+    expect(last[last.length - 1]).toEqual([0, 1]);
+  });
+
+  it('两位人物的小像形状不一样：一个是长袍、高帽，一个是长外套、窄檐圆帽', () => {
+    expect(JSON.stringify(pieceOf('goethe/route').parts)).not.toBe(JSON.stringify(pieceOf('su-shi/route').parts));
+    // 高帽比头窄；圆帽的檐比头宽
+    const first = pieceOf('su-shi/route');
+    expect(widest(partOf(first, 'cap'))).toBeLessThan(widest(partOf(first, 'head')));
+    const second = pieceOf('goethe/route');
+    expect(widest(partOf(second, 'cap'))).toBeGreaterThan(widest(partOf(second, 'head')));
+  });
+});
+
+describe('每一座全程沙盘的小像：在画面上多高', () => {
+  interface Pane {
+    name: string;
+    size: { width: number; height: number };
+    insets: StageInsets;
+  }
+  const plain = ({ name, size, insets }: Pane): Pane => ({ name, size, insets });
+  /** 带着时间轴的十一种栏，和每一种在按钮下面多一行话、再给他的头留出 36 像素时的样子：一共二十二种。 */
+  const PANES: Pane[] = [...ROUTE_PANES.map(plain), ...ROUTE_HOME_PANES.slice(0, 2).map(plain), ...ROUTE_UPRIGHT_PANES.map(plain)];
+  const FORMS: Pane[] = [
+    ...PANES,
+    ...PANES.map((pane) => {
+      const row = ROUTE_NOTICE_ROW_TOP[pane.name] ?? ROUTE_NOTICE_ROW_TOP[ROUTE_PANES[pane.size.width > pane.size.height ? 0 : 2].name];
+      return { name: `${pane.name}，上面多一行话`, size: pane.size, insets: { ...pane.insets, top: row + NOTICE_HEAD_PX } };
+    }),
+  ];
+  /** 折算过的远近是 1 米时，沙盘里的 1 米合多少像素（piece.ts 里的那个数）。 */
+  const FOCAL_PX = 2428;
+
+  /**
+   * 一座沙盘的每一节：平着看 px 像素高的小像，站在这一节看得见的各个地名点上（脚在留出来的那一块里），在二十二种栏上最矮、最高多少像素。
+   * 量法是沙盘程序自己的（src/stage/three/view.ts 的 pieceOnScreen）：脚下那一点和帽顶各投到画面上一次，两点差多少就是多高。
+   * 帽顶比脚离镜头近，所以它不是“1 像素高的小像有多高，再乘上 px”：px 是 40 的时候比那样乘出来的多三分之一个像素上下。
+   * 镜头是 placeCamera 摆的，模型放大多少照折算过的远近（piece.ts 的 size）。px 给 1，量的就是“一像素高的小像”。
+   */
+  function heights(key: string, px: number): { heading: string; pitch: number; low: number; high: number; where: string }[] {
+    const { scene, coords, samplers } = realRouteScene(key);
+    const style = styleFor(scene.style);
+    const sea = scene.water.levels.values.normal ?? -Infinity;
+    const lift = style.route?.roads.liftM ?? 0;
+    return scene.sections.map((section) => {
+      let low = Infinity;
+      let high = 0;
+      let where = '';
+      for (const pane of FORMS) {
+        const view = placeCamera(section, scene, samplers, coords, style, pane.size, pane.insets);
+        const camera = new PerspectiveCamera(view.pose.fov, pane.size.width / pane.size.height, Math.max(60, view.distanceM * 0.1), view.distanceM * 3 + 30000);
+        camera.position.set(...view.pose.position);
+        camera.lookAt(...view.pose.target);
+        const [shiftX, shiftY] = centreShift(pane.insets);
+        if (shiftX || shiftY) camera.setViewOffset(pane.size.width, pane.size.height, -shiftX, -shiftY, pane.size.width, pane.size.height);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld(true);
+        const tall = (px * Math.max(1, equivalentDistance(view.distanceM, view.pose.fov, pane.size.height))) / FOCAL_PX;
+        for (const place of scene.places) {
+          const at = coords.toLocal(place.at);
+          const foot: [number, number, number] = [at[0], coords.y(Math.max(samplers.height(at[0], at[1]), sea)) + lift, at[1]];
+          const p = project(foot, camera, pane.size);
+          if (p.x < pane.insets.left || p.x > pane.size.width - pane.insets.right || p.y < pane.insets.top || p.y > pane.size.height - pane.insets.bottom) continue;
+          const h = p.y - project([foot[0], foot[1] + tall, foot[2]], camera, pane.size).y;
+          low = Math.min(low, h);
+          if (h > high) {
+            high = h;
+            where = `${pane.name} ${place.name}`;
+          }
+        }
+      }
+      return { heading: section.heading, pitch: section.camera.pitch, low, high, where };
+    });
+  }
+
+  it('按钮下面那一行话底下给小像的头留的是 36 像素', () => {
+    expect(NOTICE_HEAD_PX).toBe(36);
+    expect(PIECE_PX).toBe(49.9);
+    expect(FORMS).toHaveLength(22);
+  });
+
+  it.each(KEYS)('%s：每一节里他多高印出来（各种栏、看得见的各个地名点里最矮到最高）；每一节都在“px 乘倾角的正弦”上下——近处高一些、远处矮一些，差不出一成二', { timeout: 60_000 }, (key) => {
+    const px = pieceOf(key).px ?? PIECE_PX;
+    const lines: string[] = [];
+    for (const { heading, pitch, low, high } of heights(key, px)) {
+      expect(Number.isFinite(low), heading).toBe(true);
+      const want = Math.sin((pitch * Math.PI) / 180);
+      expect(low / px, heading).toBeGreaterThan(want * 0.88);
+      expect(high / px, heading).toBeLessThan(want * 1.12);
+      lines.push(`${heading}（${pitch} 度）${low.toFixed(1)}–${high.toFixed(1)}`);
+    }
+    console.log(`${key} 的小像（px ${px}）在各节的画面上多高（像素，沙盘程序的量法）：${lines.join('，')}`);
+  });
+
+  it.each(KEYS)(
+    '%s：样式里写了 px 的——这个数是这样取的：一像素高的小像在各节、各种栏上最高的地方有多高，乘上去不超过 36 的最大的整数（多 1 就超过），定它的是看得最斜的那一节；照沙盘程序的量法（脚和帽顶各投一次）他真的比这样乘出来的高一点，差不到半个像素——真的最高多少、在哪一处印出来；没有写的是头一位人物的 49.9，他最高的地方三十六像素上下',
+    { timeout: 60_000 },
+    (key) => {
+      const piece = pieceOf(key);
+      // 一像素高的小像（定 px 的那一个数用的是它）
+      const rows = heights(key, 1);
+      const worst = rows.reduce((a, b) => (b.high > a.high ? b : a));
+      // 照样式里的 px 造出来的小像，沙盘程序量出来的
+      const real = heights(key, piece.px ?? PIECE_PX);
+      const tallest = real.reduce((a, b) => (b.high > a.high ? b : a));
+      if (piece.px === undefined) {
+        // 头一位人物的：不写，照 49.9。他最高的地方是三十六像素上下（他的小像在那一行话底下放不放得下，./piece.test.ts 照他真的站的每一处查着）
+        expect(key).toBe('su-shi/route');
+        expect(worst.high * PIECE_PX).toBeGreaterThan(35);
+        expect(worst.high * PIECE_PX).toBeLessThan(37);
+        expect(tallest.high).toBeGreaterThan(35);
+        expect(tallest.high).toBeLessThan(37);
+        console.log(`${key}：px 没有写（49.9），沙盘程序量出来最高的地方是${tallest.heading}那一节的 ${tallest.where}，${tallest.high.toFixed(1)} 像素（一像素高的小像乘出来是 ${(worst.high * PIECE_PX).toFixed(1)}）`);
+        return;
+      }
+      expect(Number.isInteger(piece.px)).toBe(true);
+      expect(worst.high * piece.px, `${worst.heading} ${worst.where}`).toBeLessThanOrEqual(NOTICE_HEAD_PX);
+      expect(worst.high * (piece.px + 1), `${worst.heading} ${worst.where}`).toBeGreaterThan(NOTICE_HEAD_PX);
+      // 定它的是看得最斜的那一节
+      expect(worst.pitch).toBe(Math.max(...rows.map((row) => row.pitch)));
+      // 沙盘程序量出来的：最高的也在那一节，比乘出来的高一点，差不到半个像素
+      expect(tallest.heading).toBe(worst.heading);
+      expect(tallest.high).toBeGreaterThan(worst.high * piece.px);
+      expect(tallest.high - worst.high * piece.px).toBeLessThan(0.5);
+      const more = heights(key, piece.px + 1).reduce((a, b) => (b.high > a.high ? b : a));
+      expect(more.high).toBeGreaterThan(tallest.high + 0.5);
+      console.log(
+        `${key}：px ${piece.px}。取这个数用的算法（一像素高的小像乘上去）：最高的地方是${worst.heading}那一节的 ${worst.where}，${(worst.high * piece.px).toFixed(1)} 像素；px ${piece.px + 1} 的话是 ${(worst.high * (piece.px + 1)).toFixed(1)}。` +
+          `沙盘程序量出来的：最高是${tallest.heading}那一节的 ${tallest.where}，${tallest.high.toFixed(2)} 像素；px ${piece.px + 1} 的话是 ${more.high.toFixed(2)}`,
+      );
+    },
+  );
+
+  it.each(KEYS)('%s：造出来的小像照样式里的 px 定大小（不写的照 49.9）——折算过的远近是 D 的时候，模型放大 px × D ÷ 2428 倍；D 不到 1 的照 1 算', (key) => {
+    const style = pieceOf(key);
+    const piece = buildPiece(style, lightOf(key));
+    const px = style.px ?? PIECE_PX;
+    for (const D of [1, 2428, 52_000]) {
+      piece.size(D);
+      expect(piece.mesh.scale.toArray()).toEqual([(px * D) / FOCAL_PX, (px * D) / FOCAL_PX, (px * D) / FOCAL_PX]);
+    }
+    piece.size(0.2);
+    expect(piece.mesh.scale.y).toBe(px / FOCAL_PX);
+    // 两位人物的不一样大：一个照 49.9，一个照样式里写的 40
+    expect(px).toBe(key === 'su-shi/route' ? 49.9 : 40);
+    piece.dispose();
+  });
+
+  it('goethe/route：px 是 40；全程（倾角 48 度）三十像素上下，看得最斜的罗马那一节（56 度）最高，看得最平的魏玛（下）（36 度）最矮、不到二十六像素', () => {
+    const piece = pieceOf('goethe/route');
+    expect(piece.px).toBe(40);
+    // 沙盘程序的量法，照 40 像素的小像量
+    const rows = heights('goethe/route', 40);
+    const of = (heading: string) => rows.find((row) => row.heading === heading) as (typeof rows)[number];
+    expect(of('全程').low).toBeGreaterThan(28);
+    expect(of('全程').high).toBeLessThan(31);
+    expect(of('罗马').high).toBe(Math.max(...rows.map((row) => row.high)));
+    expect(of('魏玛（下）').low).toBe(Math.min(...rows.map((row) => row.low)));
+    expect(of('魏玛（下）').high).toBeLessThan(26);
+    expect(of('魏玛（下）').low).toBeGreaterThan(21);
+  });
+});
+
+// ---------------------------------------------------------------- 照行迹一座一座查
+
+/** 一座有行迹的全程沙盘：它的行迹（时间轴用的那一份）、场景、各节的镜头、小像平着看多高、题签是哪一种。 */
+interface Walked {
+  name: string;
+  bar: ItineraryBar;
+  scene: RouteScene;
+  views: TableViews;
+  px: number;
+  /** 样式里写没写 px（没有写的照 49.9）。 */
+  written: boolean;
+  labels: LabelKind;
+}
+
+const madeFiles = import.meta.glob<ItineraryBar>('/content/figures/*/itinerary.bar.json', { import: 'default', eager: true });
+/** 编出来的短行迹（公历，十一段，一站分两截）：场景是它自己的，地面借编出来的那一座沙盘的（同一个范围、同一张高程网格），样式是编出来的那一种。 */
+const FIXTURE = 'tests/content/fixtures/gregorian/figures/walker';
+const fixtureJson = <T>(file: string): T => JSON.parse(new TextDecoder().decode(readBytes(`${FIXTURE}/${file}`))) as T;
+const fixtureScene = fixtureJson<RouteScene>('scenes/route.json');
+
+const WALKED: Walked[] = [
+  ...Object.keys(madeFiles)
+    .sort()
+    .map((path): Walked => {
+      const id = /^\/content\/figures\/([^/]+)\//.exec(path)?.[1] ?? '';
+      const { scene } = realRouteScene(`${id}/route`);
+      const views = contentViews(id);
+      if (!views) throw new Error(`${id} 有行迹，却没有全程沙盘`);
+      const px = styleFor(scene.style).piece?.px;
+      return { name: `${id}/route`, bar: madeFiles[path], scene, views, px: px ?? PIECE_PX, written: px !== undefined, labels: labelKind(scene.style) };
+    }),
+  { name: '编出来的短行迹', bar: fixtureJson<ItineraryBar>('itinerary.bar.json'), scene: fixtureScene, views: tableViews(madeUpRouteOf(fixtureScene), madeUpStyle), px: madeUpStyle.piece?.px ?? PIECE_PX, written: madeUpStyle.piece?.px !== undefined, labels: 'slip' },
+];
+const WALKED_NAMES = WALKED.map((table) => table.name);
+const walked = (name: string): Walked => WALKED.find((table) => table.name === name) as Walked;
+
+/** 小像在画面上占的那一块：脚下那一点左右各多少像素，往下多少像素（view.ts 里的两个数）。 */
+const HALF = 10;
+const UNDER = 8;
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+const overlap = (a: Rect, b: Rect): boolean => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+const rectOf = (p: StripPlacement, s: { w: number; h: number }): Rect => ({ x0: p.x - s.w / 2, y0: p.y - s.h / 2, x1: p.x + s.w / 2, y1: p.y + s.h / 2 });
+const NAMES: NamesMode[] = ['ancient', 'modern'];
+
+/** 这一段从第几天起。 */
+const startOf = (bar: ItineraryBar, i: number): number => (i === 0 ? 0 : bar.stretches[i - 1].until);
+/** 站着的一段他站在哪（页面那一边交给沙盘的那一句）；路上的、沙盘上没有他的是 null。 */
+const standingAt = (bar: ItineraryBar, i: number): PiecePlace | null => {
+  const stretch = bar.stretches[i];
+  return stretch.ways ? null : whereInStretch(stretch, startOf(bar, i), startOf(bar, i));
+};
+/** 时间轴停在第 i 段的时候沙盘栏摆的那一节（落在哪一站讲的年月里就是那一站的那一节；写了 wide 的一段、不在哪一站里的一段是全程）。 */
+const restSection = (table: Walked, i: number): RouteSection => {
+  const { bar, scene } = table;
+  const heading = sectionAt(bar, scene.sections, (startOf(bar, i) + bar.stretches[i].until) / 2);
+  const section = scene.sections.find((item) => item.heading === heading);
+  if (!section) throw new Error(`没有这一节：${heading}`);
+  return section;
+};
+/** 方向键在一段路上停得到几处：每八分之一一处，连两头是九处（src/timebar/barState.ts）。 */
+const ROAD_RESTS = 8;
+/**
+ * 时间轴在第 i 段里停得住的各处：站着的一段是他站的那一处；路上的一段是方向键停得到的九处（照日子取，同页面那一边摆他用的是一个函数）；
+ * 沙盘上没有他的一段一处也没有。at 是印出来的时候说的“路上的哪一处”。
+ */
+const restPlaces = (bar: ItineraryBar, i: number): { where: PiecePlace; at: string }[] => {
+  const stretch = bar.stretches[i];
+  const from = startOf(bar, i);
+  const days = stretch.ways ? Array.from({ length: ROAD_RESTS + 1 }, (_, k) => from + ((stretch.until - from) * k) / ROAD_RESTS) : [from];
+  return days.flatMap((day, k) => {
+    const where = whereInStretch(stretch, from, day);
+    return where ? [{ where, at: stretch.ways ? `，路上八分之 ${k}` : '' }] : [];
+  });
+};
+
+describe('每一座有行迹的全程沙盘：他站的地方眼前没有题签的时候，旁边立出那一处的名字', () => {
+  it('查的是 content/ 里有行迹的每一位人物的全程沙盘，和编出来的短行迹', () => {
+    expect(WALKED_NAMES).toContain('su-shi/route');
+    expect(WALKED_NAMES).toContain('编出来的短行迹');
+    // content/ 里的每一份时间轴用的行迹都在里面
+    expect(WALKED_NAMES.length).toBe(Object.keys(madeFiles).length + 1);
+  });
+
+  it('编出来的短行迹：寅镇那一段带着名字；停在那一段的时候摆的是子城那一节，那一节没有寅镇的纸条——立；拖着的时候摆的是全程，全程有它的纸条——不立；站在这一截年月那一站的地名点上的各段不带名字，哪一节都不立', () => {
+    const { bar, scene } = walked('编出来的短行迹');
+    const named = bar.stretches.flatMap((stretch, i) => (stretch.name !== undefined ? [i] : []));
+    expect(named.map((i) => [bar.stretches[i].id, bar.stretches[i].place, bar.stretches[i].name])).toEqual([['s06', 'p-yin', '寅镇']]);
+    const where = standingAt(bar, named[0]) as PiecePlace;
+    expect(where).toEqual({ on: 'place', place: 'p-yin', name: '寅镇' });
+    const rest = sectionAt(bar, scene.sections, (startOf(bar, named[0]) + bar.stretches[named[0]].until) / 2);
+    expect(rest).toBe('子城那几年');
+    expect(pieceName(scene, rest, where, false)).toBe('寅镇');
+    expect(pieceName(scene, rest, where, true)).toBe('寅镇');
+    expect(pieceName(scene, scene.sections[0].heading, where, false)).toBe('');
+    // 站在一站的地名点上的各段：页面交过去的没有名字，哪一节都不立
+    const stays = bar.stretches.flatMap((stretch, i) => (stretch.look === 'stop' ? [standingAt(bar, i) as PiecePlace] : []));
+    expect(stays.length).toBeGreaterThan(3);
+    for (const stay of stays) {
+      expect('name' in stay).toBe(false);
+      for (const section of scene.sections) expect(pieceName(scene, section.heading, stay, false)).toBe('');
+    }
+  });
+
+  it('su-shi/route：行迹里没有一段带着地名点的名字——他站在哪一个地名点上、看哪一节都不立（同原来一样）；立名字的只有线上没有立名字的那几处', () => {
+    const { bar, scene } = walked('su-shi/route');
+    expect(bar.stretches.some((stretch) => stretch.name !== undefined)).toBe(false);
+    let places = 0;
+    let spots = 0;
+    bar.stretches.forEach((_, i) => {
+      const where = standingAt(bar, i);
+      if (!where) return;
+      for (const section of scene.sections) {
+        for (const modern of [false, true]) {
+          const name = pieceName(scene, section.heading, where, modern);
+          if (where.on === 'place') {
+            places++;
+            expect(name).toBe('');
+          } else if (where.on === 'spot') {
+            spots++;
+            expect(name).toBe((modern && where.modern) || where.name);
+          }
+        }
+      }
+    });
+    expect(places).toBeGreaterThan(300);
+    expect(spots).toBeGreaterThan(100);
+  });
+
+  it.each(WALKED_NAMES)(
+    '%s：他站着的每一段（时间轴停在那里时摆的那一节，和拖着的时候摆的全程），带时间轴的每一种栏，古名今名——要立名字的每一回，名字都摆出来了，不压着他，引线从他占的那一块的边上量不超过 40 像素；别的题签没有一条压着他（几回、最长的引线印出来）',
+    { timeout: 240_000 },
+    (name) => {
+      const { bar, scene, views, px, labels } = walked(name);
+      /** 这座沙盘的题签的摆法：平着的纸条的那一层把“让开小像”的那一个套在自己的摆法外面（slips.ts 的 slipKit），竖着的直接用它。 */
+      const placer = (): ((input: StripInput) => StripPlacement[]) => {
+        const around = aroundPiece();
+        return labels === 'slip' ? slipKit({ dataset: {} } as unknown as HTMLElement).place(around) : around;
+      };
+      let cases = 0;
+      let longest = { px: 0, where: '' };
+      const texts = new Set<string>();
+      const lost: string[] = [];
+      /** 没有点的名字（一座山脉、一片海的名字，平着的纸条才有）压着他、压着他旁边的名字的各回。 */
+      const areaOver = new Set<string>();
+      bar.stretches.forEach((stretch, i) => {
+        const where = standingAt(bar, i);
+        if (!where) return;
+        const rest = sectionAt(bar, scene.sections, (startOf(bar, i) + stretch.until) / 2);
+        for (const heading of [...new Set([rest, scene.sections[0].heading])]) {
+          const section = scene.sections.find((item) => item.heading === heading);
+          if (!section) throw new Error(`没有这一节：${heading}`);
+          for (const names of NAMES) {
+            const text = pieceName(scene, heading, where, names === 'modern');
+            if (text === '') continue;
+            for (const pane of BAR_PANES as readonly BarPane[]) {
+              const f = views.figure(section, pane, where, px);
+              // 这一节的画面里看不见他的不算（拖着的时候摆的是全程：全程里他总看得见，下面那一组另查着）
+              if (!f || !footInside(f, pane)) continue;
+              cases++;
+              texts.add(text);
+              const box: Rect = { x0: f.x - HALF, y0: f.y - f.h, x1: f.x + HALF, y1: f.y + UNDER };
+              const strips = routeSectionStrips(scene, heading, pane.size.width, names, labels);
+              const size = labelSize(labels, text, stripSizeKind(pane.size.width));
+              const input: StripInput = {
+                strips: [...strips, { id: PIECE_NAME, ...size, rank: strips.length }],
+                anchors: [...views.anchors(section, pane), { id: PIECE_NAME, x: f.x, y: f.y, visible: true }],
+                size: pane.size,
+                insets: pane.insets,
+                avoid: [box],
+                // 平着的纸条只摆在地面的四个角围成的那一块里面：沙盘程序每一帧把这四个角交给它，这里也交
+                ground: labels === 'slip' ? views.ground(section, pane) : undefined,
+              };
+              const without = placer()({ ...input, strips, anchors: input.anchors.slice(0, -1), avoid: undefined });
+              const all = placer()(input);
+              const mine = all[strips.length];
+              const state = `${pane.name} ${heading} ${names} ${stretch.id} ${stretch.label}（${text}）`;
+              expect(mine.hidden, `${state}：他旁边的名字没有摆出来`).toBe(false);
+              expect(overlap(rectOf(mine, size), box), `${state}：名字压着他`).toBe(false);
+              const from = mine.leader ? leavesAt(mine.leader as readonly [number, number, number, number], box) : 0;
+              const leader = mine.leader ? Math.hypot(mine.leader[2] - mine.leader[0], mine.leader[3] - mine.leader[1]) * (1 - from) : Infinity;
+              expect(leader, `${state}：名字的引线`).toBeLessThanOrEqual(NAME_LEADER_MAX_PX);
+              if (leader > longest.px) longest = { px: leader, where: state };
+              all.slice(0, strips.length).forEach((p, k) => {
+                if (p.hidden) {
+                  // 没有他的时候摆得出来、有了他摆不下的：记下来
+                  if (!without[k].hidden) lost.push(`${state}：${p.id}`);
+                  return;
+                }
+                // 没有点的名字正中摆在写的那个位置上、没有引线，摆法只挪有引线的题签：它不让开他（现在的做法，记下来、印出来，不判错）
+                if ((strips[k] as { area?: boolean }).area) {
+                  if (overlap(rectOf(p, strips[k]), box) || overlap(rectOf(p, strips[k]), rectOf(mine, size))) areaOver.add(`${pane.name} ${heading} ${stretch.id} ${stretch.label}：${p.id}`);
+                  return;
+                }
+                expect(overlap(rectOf(p, strips[k]), box), `${state}：“${p.id}”压着他`).toBe(false);
+                expect(overlap(rectOf(p, strips[k]), rectOf(mine, size)), `${state}：“${p.id}”压着他旁边的名字`).toBe(false);
+              });
+            }
+          }
+        }
+      });
+      console.log(`${name}：要在他旁边立名字的 ${cases} 回（哪一段 × 哪一节 × 哪一种栏 × 古今名字），立出来的名字 ${texts.size} 个；引线最长 ${longest.px.toFixed(0)} 像素（${longest.where}）；因为他摆不下的别的题签 ${lost.length} 条${lost.length ? `：${[...new Set(lost)].slice(0, 12).join('；')}` : ''}`);
+      console.log(areaOver.size === 0 ? `${name}：没有点的名字压着他或者他旁边的名字的：没有` : `${name}：没有点的名字（它不让开他）压着他或者他旁边的名字的 ${areaOver.size} 处（哪一种栏 × 哪一节 × 哪一段）：\n  ${[...areaOver].slice(0, 40).join('\n  ')}`);
+      expect(cases).toBeGreaterThan(0);
+      expect(lost).toEqual([]);
+    },
+  );
+});
+
+describe('每一座有行迹的全程沙盘：他停着的时候，题签压不压着他', () => {
+  it.each(WALKED_NAMES)(
+    '%s：时间轴停得住的每一处（站着的各段；路上的各段每八分之一一处），看的是时间轴停在那里时摆的那一节（头一天另外还有页面刚打开时摆的全程），带时间轴的十一种栏，古名今名——有点的题签（带引线的，和紧贴着自己那一点、没有引线的）没有一条压着他占的那一块；头一天、和他站在一站自己的地名点上的各段（读者一打开、一进这一站就看见的），连没有点的名字也不压着他本人；别处没有点的名字压着他本人的（它不让开他）连数印出来',
+    { timeout: 600_000 },
+    (name) => {
+      const table = walked(name);
+      const { bar, scene, views, px, labels } = table;
+      const placer = (): ((input: StripInput) => StripPlacement[]) => {
+        const around = aroundPiece();
+        return labels === 'slip' ? slipKit({ dataset: {} } as unknown as HTMLElement).place(around) : around;
+      };
+      /** 压着他的各处：哪一节｜哪一段（路上的哪一处）：哪一条 → 哪几种栏。 */
+      const note = (into: Map<string, Set<string>>, key: string, pane: string): void => {
+        if (!into.has(key)) into.set(key, new Set());
+        into.get(key)?.add(pane);
+      };
+      /** 有点的题签压着他占的那一块（沙盘程序叫题签让开的那一块：左右各 10 像素，从帽顶到脚下再多 8 像素）。 */
+      const pointed = new Map<string, Set<string>>();
+      /** 没有点的名字压着他本人（从脚到帽顶，左右各是他的高的两成——底座那么宽）。 */
+      const area = new Map<string, Set<string>>();
+      /** 上面那一种里，头一天、他站在一站自己的地名点上的。 */
+      const mustBeWhole = new Map<string, Set<string>>();
+      const areaStretches = new Map<string, Set<string>>();
+      let looked = 0;
+      let rests = 0;
+      bar.stretches.forEach((stretch, i) => {
+        // 读者一打开就看见的头一天；一进这一站就看见的：他站在这一截年月那一站的地名点上
+        const met = (i === 0 || stretch.look === 'stop') && !stretch.ways;
+        // 停在这一段时摆的那一节；头一天另外还有全程——页面刚打开、时间轴还没有动过的时候摆的是全程，他已经站在那里
+        const sections = i === 0 ? [...new Set([restSection(table, i), scene.sections[0]])] : [restSection(table, i)];
+        restPlaces(bar, i).forEach(({ where, at }) => {
+          rests++;
+          for (const section of sections) {
+            const heading = section.heading;
+            for (const names of NAMES) {
+              const text = pieceName(scene, heading, where, names === 'modern');
+              for (const pane of BAR_PANES as readonly BarPane[]) {
+                const f = views.figure(section, pane, where, px);
+                // 这一节的画面里他不在沙盘的那一块里的不算（下面那一组查着：停着的时候他总在里面）
+                if (!f || !footInside(f, pane)) continue;
+                looked++;
+                const box: Rect = { x0: f.x - HALF, y0: f.y - f.h, x1: f.x + HALF, y1: f.y + UNDER };
+                const body: Rect = { x0: f.x - f.h * 0.2, y0: f.y - f.h, x1: f.x + f.h * 0.2, y1: f.y };
+                const strips = routeSectionStrips(scene, heading, pane.size.width, names, labels);
+                const own = text === '' ? [] : [{ id: PIECE_NAME, ...labelSize(labels, text, stripSizeKind(pane.size.width)), rank: strips.length }];
+                const input: StripInput = {
+                  strips: [...strips, ...own],
+                  anchors: text === '' ? views.anchors(section, pane) : [...views.anchors(section, pane), { id: PIECE_NAME, x: f.x, y: f.y, visible: true }],
+                  size: pane.size,
+                  insets: pane.insets,
+                  avoid: [box],
+                  // 平着的纸条只摆在地面的四个角围成的那一块里面：沙盘程序每一帧把这四个角交给它，这里也交
+                  ground: labels === 'slip' ? views.ground(section, pane) : undefined,
+                };
+                placer()(input)
+                  .slice(0, strips.length)
+                  .forEach((p, k) => {
+                    if (p.hidden) return;
+                    const rect = rectOf(p, strips[k]);
+                    const key = `${heading}｜${stretch.id} ${stretch.label}${at}：${p.id}`;
+                    if ((strips[k] as { area?: boolean }).area) {
+                      if (!overlap(rect, body)) return;
+                      note(area, key, pane.name);
+                      note(areaStretches, p.id, stretch.id);
+                      if (met) note(mustBeWhole, key, pane.name);
+                    } else if (overlap(rect, box)) note(pointed, key, pane.name);
+                  });
+              }
+            }
+          }
+        });
+      });
+      /** 栏的名字只留大小（“768 × 669”）。 */
+      const list = (found: Map<string, Set<string>>): string => [...found].map(([key, panes]) => `${key}（${panes.size} 种栏：${[...panes].map((pane) => pane.split('，')[0]).join('、')}）`).join('\n  ');
+      const stretchesOf = (found: Map<string, Set<string>>): number => new Set([...found.keys()].map((key) => key.split('｜')[1].split(' ')[0])).size;
+      console.log(
+        `${name}：${bar.stretches.length} 段、时间轴停得住的 ${rests} 处，照停在那里时摆的那一节、十一种栏、古今名字一共摆了 ${looked} 回。` +
+          `有点的题签压着他占的那一块的：${pointed.size === 0 ? '没有' : `${stretchesOf(pointed)} 段、${pointed.size} 处（哪一节｜哪一段，路上的哪一处：哪一条）\n  ${list(pointed)}`}`,
+      );
+      console.log(
+        area.size === 0
+          ? `${name}：没有点的名字压着他本人的：没有`
+          : `${name}：没有点的名字（它不让开他）压着他本人的 ${stretchesOf(area)} 段、${area.size} 处；照名字数：${[...areaStretches].map(([id, set]) => `${id} ${set.size} 段`).join('，')}；` +
+              `其中头一天、他站在一站自己的地名点上的 ${mustBeWhole.size} 处\n  ${list(area)}`,
+      );
+      expect(looked).toBeGreaterThan(rests);
+      expect([...pointed.keys()], '有点的题签压着停着的他').toEqual([]);
+      expect([...mustBeWhole.keys()], '头一天、他站在一站自己的地名点上的时候，没有点的名字压着他本人').toEqual([]);
+    },
+  );
+});
+
+describe('每一座有行迹的全程沙盘：时间轴要看的那一节装得下他', () => {
+  it.each(WALKED_NAMES)(
+    '%s：时间轴停在每一段的时候（看的是这一段那一站的那一节；写了 wide 的一段看全程），他站过的每一处、路上沿着走的六十五处，在带时间轴的十一种栏上脚都在沙盘的那一块里，整个人不出栏的边；头往上探出那一块的，都是探进按钮的那一行，最多 26 像素（各种栏上的数印出来）',
+    { timeout: 240_000 },
+    (name) => {
+      const table = walked(name);
+      const { bar, views, px } = table;
+      const lines: string[] = [];
+      let seen = 0;
+      for (const pane of BAR_PANES as readonly BarPane[]) {
+        let worst = { px: 0, where: '' };
+        bar.stretches.forEach((stretch, i) => {
+          const section = restSection(table, i);
+          for (const where of stretchPlaces(bar, i)) {
+            const f = views.figure(section, pane, where, px);
+            const at = `${pane.name} ${section.heading} ${stretch.id} ${stretch.label}`;
+            expect(f, `${at}：沙盘上没有这个地方`).not.toBeNull();
+            if (!f) continue;
+            seen++;
+            // 脚在沙盘的那一块里：不出左右，不落到时间轴底下，也不在按钮那一排上面
+            if (!footInside(f, pane)) expect.fail(`${at}：脚落在 (${f.x.toFixed(0)}, ${f.y.toFixed(0)})，出了沙盘的那一块`);
+            // 整个人不出沙盘栏的边
+            if (f.x - HALF < 0 || f.x + HALF > pane.size.width || f.y - f.h < 0) expect.fail(`${at}：他被栏的边切掉了`);
+            const above = pane.insets.top - (f.y - f.h);
+            if (above > worst.px) worst = { px: above, where: `${section.heading} ${stretch.id} ${stretch.label}` };
+          }
+        });
+        lines.push(`${pane.name}：${worst.px > 0 ? `最多 ${worst.px.toFixed(1)} 像素（${worst.where}）` : '不探出去'}`);
+        expect(worst.px, pane.name).toBeLessThanOrEqual(26);
+      }
+      // 每一段他在沙盘上的每一处都查到了（沙盘上没有他的一段没有地方可查）
+      const places = bar.stretches.reduce((sum, _, i) => sum + stretchPlaces(bar, i).length, 0);
+      expect(seen).toBe(places * BAR_PANES.length);
+      expect(places).toBeGreaterThan(bar.stretches.filter((stretch) => stretch.look !== 'off').length);
+      console.log(`${name}：${bar.stretches.length} 段、他站过走过的 ${places} 处，十一种栏上都在时间轴要看的那一节里；写了 wide 的 ${bar.stretches.filter((stretch) => stretch.wide).length} 段。头往上探出沙盘那一块多少（探进按钮的那一行里）：\n  ${lines.join('\n  ')}`);
+    },
+  );
+
+  it.each(WALKED_NAMES)(
+    '%s：写了 wide 的每一段，它那一站的那一节真的装不下他（十一种栏里至少一种上有一处脚出了沙盘的那一块）；没有写的每一段，那一节在十一种栏上都装得下——时间轴用的那一份里的 wide 同现在的镜头对得上',
+    { timeout: 240_000 },
+    (name) => {
+      const { bar, views } = walked(name);
+      bar.stretches.forEach((stretch, i) => {
+        if (stretch.group === undefined) {
+          expect(stretch.wide, stretch.id).toBeUndefined();
+          return;
+        }
+        const held = stretchPlaces(bar, i).every((where) => views.holds(stretch.group as string, where));
+        // 没有写 stop-years 的沙盘（头一位人物的）工具不算这一样，哪一段都不写；那样的沙盘上每一段它那一站的那一节都装得下（上面那一条查着）
+        expect(stretch.wide === true, `${stretch.id} ${stretch.label}`).toBe(!held);
+      });
+    },
+  );
+
+  it.each(WALKED_NAMES)(
+    '%s：读者点了“试试立体的沙盘”、按钮下面那一行话留着的时候（那一行话下面多留 36 像素）：时间轴停在每一段时摆的那一节里，和拖着的时候摆的全程里，他站过走过的每一处只要脚在沙盘的那一块里，整个人就在那一行话的下面（各种栏上帽顶离那一行话最近多少印出来）',
+    { timeout: 240_000 },
+    (name) => {
+      const table = walked(name);
+      const { bar, scene, views, px } = table;
+      const lines: string[] = [];
+      for (const base of BAR_PANES as readonly BarPane[]) {
+        const { pane, row } = underNotice(base);
+        expect(row, base.name).toBeGreaterThan(base.insets.top);
+        let least = { px: Infinity, where: '' };
+        let seen = 0;
+        bar.stretches.forEach((stretch, i) => {
+          const rest = restSection(table, i);
+          for (const section of rest === scene.sections[0] ? [rest] : [rest, scene.sections[0]]) {
+            for (const where of stretchPlaces(bar, i)) {
+              const f = views.figure(section, pane, where, px);
+              if (!f || !footInside(f, pane)) continue;
+              seen++;
+              // 帽顶到那一行话的下边还有多远
+              const clear = f.y - f.h - row;
+              if (clear < least.px) least = { px: clear, where: `${section.heading} ${stretch.id} ${stretch.label}（他高 ${f.h.toFixed(1)} 像素）` };
+              if (clear < 0) expect.fail(`${pane.name} ${section.heading} ${stretch.id} ${stretch.label}：帽顶在那一行话下边以上 ${(-clear).toFixed(1)} 像素`);
+            }
+          }
+        });
+        expect(seen, pane.name).toBeGreaterThan(0);
+        lines.push(`${pane.name}：帽顶离那一行话的下边最近 ${least.px.toFixed(1)} 像素（${least.where}）`);
+      }
+      console.log(`${name}：那一行话下面给小像留出 ${NOTICE_HEAD_PX} 像素以后：\n  ${lines.join('\n  ')}`);
+    },
+  );
+
+  it.each(WALKED_NAMES)(
+    '%s：时间轴停在每一段的时候摆的那一节里，他站过走过的每一处在画面上多高（沙盘程序的量法：脚和帽顶各投一次；带时间轴的十一种栏，和按钮下面多一行话时的十一种）——最矮、最高在哪一处印出来；样式里写了 px 的沙盘，停着的时候哪一处都不超过 36 像素，px 多 1 就有地方超过',
+    { timeout: 240_000 },
+    (name) => {
+      const table = walked(name);
+      const { bar, views, px, written } = table;
+      const forms: BarPane[] = [...(BAR_PANES as readonly BarPane[]), ...(BAR_PANES as readonly BarPane[]).map((pane) => underNotice(pane).pane)];
+      /** 照 size 像素的小像量：停着的时候最矮、最高。 */
+      const range = (size: number) => {
+        let low = { px: Infinity, where: '' };
+        let high = { px: 0, where: '' };
+        bar.stretches.forEach((stretch, i) => {
+          const section = restSection(table, i);
+          for (const where of stretchPlaces(bar, i)) {
+            for (const pane of forms) {
+              const f = views.figure(section, pane, where, size);
+              if (!f || !footInside(f, pane)) continue;
+              if (f.h < low.px) low = { px: f.h, where: `${pane.name} ${section.heading} ${stretch.id} ${stretch.label}` };
+              if (f.h > high.px) high = { px: f.h, where: `${pane.name} ${section.heading} ${stretch.id} ${stretch.label}` };
+            }
+          }
+        });
+        return { low, high };
+      };
+      const { low, high } = range(px);
+      expect(high.px).toBeGreaterThan(0);
+      console.log(`${name}：停着的时候（px ${px}${written ? '' : '，样式里没有写'}）他最矮 ${low.px.toFixed(2)} 像素（${low.where}），最高 ${high.px.toFixed(2)} 像素（${high.where}）`);
+      if (!written) return;
+      expect(high.px, high.where).toBeLessThanOrEqual(NOTICE_HEAD_PX);
+      const more = range(px + 1).high;
+      expect(more.px, more.where).toBeGreaterThan(NOTICE_HEAD_PX);
+      console.log(`${name}：px ${px + 1} 的话停着的时候最高 ${more.px.toFixed(2)} 像素（${more.where}）`);
+    },
+  );
+});
+
+describe('带时间轴的十一种栏：“装得下”是一种栏一种栏问出来的', () => {
+  it.each(KEYS)('%s：每一站的那一节、沙盘上的每一个地名点——holds 的回答，同十一种栏一种一种问出来的（脚在不在留出来的那一块里）一样；只有一种栏装不下的地方，各是哪一种栏印出来', (key) => {
+    const { scene } = realRouteScene(key);
+    const views = contentViews(key.split('/')[0]);
+    if (!views) throw new Error(`${key} 没有全程沙盘的镜头`);
+    expect(BAR_PANES).toHaveLength(11);
+    let asked = 0;
+    let held = 0;
+    /** 只有它一种栏装不下的地方有几处。 */
+    const alone = new Map<string, number>();
+    for (const section of scene.sections) {
+      if (section.stop === undefined) continue;
+      for (const place of scene.places) {
+        const where: PiecePlace = { on: 'place', place: place.id };
+        const inside = BAR_PANES.map((pane) => {
+          const f = views.figure(section, pane, where, 0);
+          return f !== null && footInside(f, pane);
+        });
+        expect(views.holds(section.stop, where), `${section.heading} ${place.name}`).toBe(inside.every(Boolean));
+        asked++;
+        if (inside.every(Boolean)) held++;
+        const out = inside.flatMap((ok, k) => (ok ? [] : [k]));
+        if (out.length === 1) alone.set(BAR_PANES[out[0]].name, (alone.get(BAR_PANES[out[0]].name) ?? 0) + 1);
+      }
+    }
+    expect(asked).toBeGreaterThan(100);
+    expect(held).toBeGreaterThan(0);
+    expect(held).toBeLessThan(asked);
+    console.log(`${key}：问了 ${asked} 处（哪一站的那一节 × 哪一个地名点），十一种栏都装得下的 ${held} 处；只有一种栏装不下的：${alone.size === 0 ? '没有' : [...alone].map(([pane, n]) => `${pane.split('，')[0]} ${n} 处`).join('，')}`);
+  });
+});
+
+describe('goethe/route 的小像：长外套、窄檐圆帽，颜色是彩绘地形模型那一套里本来就有的', () => {
+  const piece = pieceOf('goethe/route');
+  const { parts, px: _px, ...colours } = piece;
+
+  it('形状一个数一个数对着：各段用哪一种颜色、一圈分几段、每一圈的半径和高，都是定下来的那一份（改形状，这里跟着改）；照它造出来的网格是 288 个三角形，每一段的每一个顶点涂的都是这一段自己的颜色——背光的一面暗一些（留七成到十成亮），红绿蓝三个数的比不变', () => {
+    const head = [0, 1, 2, 3, 4].map((i) => [0.076 * Math.sin((i * Math.PI) / 4), 0.755 - 0.076 * Math.cos((i * Math.PI) / 4)]);
+    expect(parts).toEqual([
+      ['rim', 12, [[0.2, 0], [0.2, 0.06]]],
+      ['base', 12, [[0.2, 0.06], [0.17, 0.06]]],
+      ['robe', 12, [[0.17, 0.06], [0.15, 0.34], [0.12, 0.56], [0.135, 0.62], [0.045, 0.69]]],
+      ['head', 8, head],
+      ['cap', 10, [[0.14, 0.845], [0.085, 0.86], [0.08, 0.96], [0.055, 1], [0, 1]]],
+    ]);
+    const built = buildPiece(piece, lightOf('goethe/route'));
+    expect((built.mesh.geometry.getIndex()?.count ?? 0) / 3).toBe(288);
+    const colour = built.mesh.geometry.getAttribute('color');
+    let at = 0;
+    for (const [name, sides, rings] of parts) {
+      const own = new Color(piece[name]);
+      // 这一段的顶点：每两圈之间一圈分几段、每一段上下各一个
+      const count = (rings.length - 1) * sides * 2;
+      const strongest = Math.max(own.r, own.g, own.b);
+      for (let v = at; v < at + count; v++) {
+        const lit = Math.max(colour.getX(v), colour.getY(v), colour.getZ(v)) / strongest;
+        expect(lit, `${name} 第 ${v - at} 个顶点`).toBeGreaterThan(0.7 - 1e-5);
+        expect(lit, `${name} 第 ${v - at} 个顶点`).toBeLessThan(1 + 1e-5);
+        expect(Math.abs(colour.getX(v) - own.r * lit), `${name} 第 ${v - at} 个顶点（红）`).toBeLessThan(1e-5);
+        expect(Math.abs(colour.getY(v) - own.g * lit), `${name} 第 ${v - at} 个顶点（绿）`).toBeLessThan(1e-5);
+        expect(Math.abs(colour.getZ(v) - own.b * lit), `${name} 第 ${v - at} 个顶点（蓝）`).toBeLessThan(1e-5);
+      }
+      at += count;
+    }
+    expect(at).toBe(colour.count);
+    built.dispose();
+  });
+
+  it('形状：外套拖到地（下摆是它最宽的一圈，直接落在底座的面上），占了一大半的高；肩那一圈比腰宽；帽檐比头宽出一圈、比底座窄，是帽子最低最宽的一圈，檐上面的帽身不比头宽多少、顶是收圆的', () => {
+    const [rim, base, coat, head, hat] = [partOf(piece, 'rim'), partOf(piece, 'base'), partOf(piece, 'robe'), partOf(piece, 'head'), partOf(piece, 'cap')];
+    // 外套：从底座的面起，下摆最宽，一直到领口
+    const hem = coat[2][0];
+    expect(hem[1]).toBe(highest(rim));
+    expect(hem).toEqual(base[2][base[2].length - 1]);
+    expect(hem[0]).toBe(widest(coat));
+    expect(hem[0]).toBeGreaterThanOrEqual(0.16);
+    expect(highest(coat) - lowest(coat)).toBeGreaterThan(0.6);
+    // 腰收进去，肩又宽出来
+    const radii = coat[2].map((ring) => ring[0]);
+    const waist = Math.min(...radii.slice(0, -1));
+    const shoulder = radii[radii.length - 2];
+    expect(shoulder).toBeGreaterThan(waist);
+    // 头露在外套和帽子之间
+    expect(lowest(head)).toBeLessThan(highest(coat) + 1e-9);
+    expect(highest(head)).toBeGreaterThan(lowest(hat) - 0.02);
+    // 帽子：檐是最低的一圈，也是最宽的一圈；比头宽出零点零几（窄檐），比底座窄
+    const brim = hat[2][0];
+    expect(brim[0]).toBe(widest(hat));
+    expect(brim[1]).toBe(lowest(hat));
+    expect(brim[0] - widest(head)).toBeGreaterThan(0.04);
+    expect(brim[0] - widest(head)).toBeLessThan(0.08);
+    expect(brim[0]).toBeLessThan(0.2);
+    // 帽身：檐上面紧接着收到同头差不多宽，往上有一截（不是一顶尖帽子，也不是高帽），顶是圆的
+    const crown = hat[2][1];
+    expect(crown[0]).toBeLessThan(brim[0] - 0.04);
+    expect(Math.abs(crown[0] - widest(head))).toBeLessThan(0.02);
+    expect(1 - crown[1]).toBeGreaterThan(0.1);
+    expect(1 - crown[1]).toBeLessThan(0.2);
+    expect(hat[2].length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('颜色：外套是深蓝，就是纸签上写水名的那种蓝墨；帽子是纸签上的字的那种墨，比外套还深；底座的边是“这一站那几年走的路”的胭脂红；底座的面和头是这一套里的两种浅色，比外套、帽子浅得多', () => {
+    const style = styleFor('painted-relief');
+    // 这位人物那一套记号（src/styles/tokens.css 里他的那一块）
+    const tokens = new TextDecoder().decode(readBytes('src/styles/tokens.css'));
+    const block = /\[data-figure='goethe'\] \.stage-pane \{([^}]*)\}/.exec(tokens)?.[1] ?? '';
+    const written = (name: string): string => new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(block)?.[1] ?? '';
+    expect(written('figure-water')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(colours.robe).toBe(written('figure-water'));
+    expect(colours.cap).toBe(written('figure-ink'));
+    expect(colours.rim).toBe(style.route?.roads.lines.now.colour);
+    expect(colours.base).toBe(style.palette.blockSide);
+    expect(colours.head).toBe(style.palette.band);
+    expect(Object.keys(colours).sort()).toEqual(['base', 'cap', 'head', 'rim', 'robe']);
+    // 深蓝：蓝最多、红最少，三个数加起来不到三百
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(colours.robe.slice(i, i + 2), 16));
+    expect(b).toBeGreaterThan(g);
+    expect(g).toBeGreaterThan(r);
+    expect(sum(colours.robe)).toBeLessThan(300);
+    expect(sum(colours.cap)).toBeLessThan(sum(colours.robe));
+    expect(sum(colours.head)).toBeGreaterThan(sum(colours.robe) + 150);
+    expect(sum(colours.base)).toBeGreaterThan(sum(colours.robe) + 150);
+    expect(parts.length).toBe(5);
+  });
+});

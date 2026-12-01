@@ -1,6 +1,8 @@
 // 做行迹里时间轴用的那一份的工具：npm run itinerary。
 // 每位有行迹的人物：读手写的那一份（content/figures/<人物>/itinerary.json）、人物资料和全程沙盘的场景，照 tests/support/itineraryTool.ts
 // 做出 itinerary.bar.json，和仓库里的不一样才写。做好以后同手写的那一份一起提交；发布的流程不重做。不手改。
+// 全程沙盘写了 roads.stopShows: "stop-years" 的，另读它的地形文件、取它的样式，摆好各节在带时间轴的各种栏上的镜头
+//（tests/support/itineraryViews.ts），交给工具算 wide、playIn；别的沙盘不读这些，做出来的同以前一个字节不差。
 // 说明见 docs/data-spec.md“行迹”。
 //
 // 它是一个测试文件，因为这个项目是靠 vitest 在 Node 里跑 TypeScript 的。只有 npm run itinerary（vitest --mode itinerary）才做；
@@ -20,6 +22,7 @@ import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
 import { ITINERARY_BAR_FILE, ITINERARY_FILE, checkItinerary, checkItineraryShape, routeFactsOf } from '../content/itineraryRules';
 import { barText, projectItinerary } from '../support/itineraryTool';
+import { contentViews } from '../support/itineraryViews';
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const MAKING = import.meta.env.MODE === 'itinerary' || env.ITINERARY === '1';
@@ -55,7 +58,8 @@ describe.skipIf(!MAKING)('做行迹里时间轴用的那一份（npm run itinera
       if (found.length > 0) {
         throw new Error(`[行迹] ${dir}/${ITINERARY_FILE} 还有 ${found.length} 处不合规格，先不做。头一处：${found[0].field}：${found[0].problem}（全部的见 npm run validate）`);
       }
-      const text = barText(projectItinerary(data as Itinerary, figure, route));
+      const views = route.roads.stopShows === 'stop-years' ? contentViews(folder) : undefined;
+      const text = barText(projectItinerary(data as Itinerary, figure, route, views));
       const out = `${outRoot}/${folder}/${ITINERARY_BAR_FILE}`;
       if (!trial && existsSync(at(out)) && readText(out).replace(/\r\n?/g, '\n') === text) {
         say(`[行迹] ${out} 已经是新的，什么也没写。`);

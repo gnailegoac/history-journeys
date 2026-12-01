@@ -23,7 +23,8 @@ export function stretchStart(bar: ItineraryBar, index: number): number {
  * 路上的一段照“精确到日、又有位置的各处”（legs）分成几程：每一程从前一处到后一处，照日子匀着走。
  */
 export function whereInStretch(stretch: ItineraryBarStretch, from: number, day: number): PiecePlace | null {
-  if (stretch.place !== undefined) return { on: 'place', place: stretch.place };
+  // 这一段带着那个地名点的名字的（工具写的 name）一起交过去：眼前的画面里没有它的题签的时候，沙盘把它立在小像旁边
+  if (stretch.place !== undefined) return stretch.name !== undefined ? { on: 'place', place: stretch.place, name: stretch.name } : { on: 'place', place: stretch.place };
   if (stretch.spot) {
     const [way, at, name, modern] = stretch.spot;
     return modern ? { on: 'spot', way, at: [at[0], at[1]], name, modern } : { on: 'spot', way, at: [at[0], at[1]], name };

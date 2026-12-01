@@ -202,7 +202,10 @@ class ThreeStopView implements StopStageView {
   private pieceFoot: Vec3 | null = null;
   /** 潜到一站上空的时候把小像收起来了（下一次换小节再摆出来）。 */
   private pieceTucked = false;
-  /** 现在摆着的题签里，最后多出来的那一条写的是什么：小像站在线上、沙盘平时没有立名字的一处的时候，是那一处的名字；别的时候是空的。 */
+  /**
+   * 现在摆着的题签里，最后多出来的那一条写的是什么：小像站在线上、沙盘平时没有立名字的一处的时候，是那一处的名字；
+   * 站在一个带着名字交来的地名点上、眼前这一节又没有它的题签的时候，是那个地名点的名字；别的时候是空的。
+   */
   private pieceName = '';
   private lease: Lease<HTMLCanvasElement, WebGLRenderer> | null = null;
   /** 造出来的东西怎么放掉，按造的先后记着。 */
@@ -424,7 +427,8 @@ class ThreeStopView implements StopStageView {
     this.pieceRest = atRest === true;
     if (!this.setPiece()) return;
     const b = this.built;
-    // 他走到了线上没有立名字的一处（或者离开了、换到了另一处）：题签多一条、少一条他旁边的名字，当场重摆、当场画，别的名字不闪一下。
+    // 他走到了要在旁边立名字的一处（线上没有立名字的一处，或者眼前这一节没有它的题签的一个地名点），或者离开了、换到了另一处：
+    // 题签多一条、少一条他旁边的名字，当场重摆、当场画，别的名字不闪一下。
     // 题签藏着的时候（镜头在滑、在潜）不动：滑到了自然照那时候的摆
     if (b && !this.stripsHidden && !this.diving && this.spotName() !== this.pieceName) {
       this.showStrips(this.stripsFor, b);
@@ -434,10 +438,15 @@ class ThreeStopView implements StopStageView {
     else if (!this.sequencer.gliding) this.requestRender();
   }
 
-  /** 小像现在站在线上、沙盘平时没有立名字的一处，而且摆出来了：那一处的名字（读者选了今名、这一处又有今名的，是今名）；不然是空的。 */
-  private spotName(): string {
+  /**
+   * 小像现在站的地方要不要在旁边立出名字、立什么；不立是空的。他摆出来了才立。heading 是摆着的（或者正要摆的）那一节。
+   * 立不立、立什么的规矩在全程沙盘那一块程序里（../pieceWhere.ts 的 pieceName）：站在线上、沙盘平时没有立名字的一处，立那一处的名字；
+   * 站在一个带着名字交来的地名点上，这一节的题签里没有哪一条指着它才立。
+   */
+  private spotName(heading = this.stripsFor): string {
     const at = this.pieceAt;
-    return at?.on === 'spot' && this.pieceFoot && !this.pieceTucked ? (this.namesMode === 'modern' && at.modern) || at.name : '';
+    const level = this.routeLevel;
+    return at && level && this.pieceFoot && !this.pieceTucked && this.scene.level === 'route' ? level.pieceName(this.scene, heading, at, this.namesMode === 'modern') : '';
   }
 
   /**
@@ -1018,9 +1027,10 @@ class ThreeStopView implements StopStageView {
   private showStrips(heading: string, b: Built): void {
     // 全程沙盘上是站的地名带着站号的印（options.marks 里有的那几站）
     const specs = sectionStripSpecs(this.scene, heading, stripTexts(this.scene, heading, this.namesMode), this.options.marks);
-    // 小像站在线上没有立名字的一处：最后多一条那一处的名字（同别的地名一样的题签，没有印，不是链接），指着他脚下（见 draw）。
+    // 小像站在线上没有立名字的一处，或者站在这一节没有题签的一个地名点上（页面交了它的名字）：最后多一条那一处的名字
+    //（同别的地名一样的题签，没有印，不是链接），指着他脚下（见 draw）。
     // 怎么摆在全程沙盘那一块程序里（overlay/placeAround.ts）：它最后才摆，别的题签不为它动
-    this.pieceName = this.spotName();
+    this.pieceName = this.spotName(heading);
     if (this.pieceName && this.routeLevel) specs.push({ id: this.routeLevel.PIECE_NAME, text: this.pieceName, tone: 'place' });
     this.stripsFor = heading;
     this.shownStrips = this.stripsOf(specs.map((s) => s.id));

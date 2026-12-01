@@ -241,7 +241,8 @@ export interface ItineraryBarStretch {
   legs?: [LngLat, number][];
   /**
    * 这一段所在那一截年月的那一站的那一节装不下他：时间轴停在这一段的时候看全程。
-   * 这一样和下面的 playIn 是工具照镜头和地面算的——那一步还没有做，现在做出来的文件里都没有；时间轴的程序已经认它们。
+   * 这一样和下面的 playIn 是工具照镜头和地面算的（tests/support/itineraryTool.ts 的第五段），
+   * 只有全程沙盘写了 roads.stopShows: "stop-years" 的才有。
    */
   wide?: boolean;
   /**

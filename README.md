@@ -43,7 +43,7 @@ npm start
 
 | 命令 | 做什么 |
 |---|---|
-| `npm run itinerary` | 照手写的行迹（`content/figures/<人物>/itinerary.json`）做出时间轴用的那一份（`itinerary.bar.json`）。不开浏览器，一两秒。手写的那一份改了就重做，两份一起提交。 |
+| `npm run itinerary` | 照手写的行迹（`content/figures/<人物>/itinerary.json`）做出时间轴用的那一份（`itinerary.bar.json`）。不开浏览器，一两秒。手写的那一份改了就重做，两份一起提交。全程沙盘写了 `roads.stopShows: "stop-years"` 的人物，这一份里还有照镜头和地面算的两样（哪几段要看全程，播放时短的一截留不留在眼前的画面里）：做的时候另读他的全程沙盘的地形文件，场景里各节的镜头改了也要重做。 |
 | `ITINERARY_COPIES=<存着抄本的文件夹> npm run itinerary:copies` | 核对原话：公历纪日的行迹（`itinerary.json` 里写了 `dating: "gregorian"` 的）里，每一个日子的原话是不是一字不差地在它那一份存下来的抄本里，`head` 是不是原话前面最近的那一行日子（没有找到的、`head` 和原话之间还夹着一行日子的，这一趟算没有过）；印出找到、照 `copyReads` 换过以后找到、没有找到、不引的各有几个，再一条一条列出来。**制作的人在自己的机器上跑：不在 `npm run check` 里，发布的流程也不跑**——存下来的抄本不进仓库。没有给文件夹的时候它说一句、什么也不做；现在还没有哪位人物的行迹是公历的。见数据规格“行迹·第二种纪日” |
 | `npm run bake` | 给每座沙盘的地面上色，存成两张图和一份清单，放在 `content/figures/<人物>/baked/`。有了它，沙盘打开时不用现画地面（开发机上徐州摆好快一秒上下）。一座沙盘十几秒；地面没有变时什么也不写 |
 | `node tools/fetch-dem.mjs <输出文件，不带后缀> <西> <东> <南> <北> [每格多少米]`（在 `spikes/art-direction/` 里跑） | 取一站沙盘的地形文件：一块地方今天的高程，存成一张网格。要连外面的高程瓦片服务，所以只在添一座新沙盘时跑一次，取下来的 `.bin` 改名放进 `content/figures/<人物>/scenes/<站>.terrain.bin`，范围和行列数写进场景文件的 `terrain`。不带参数取的是徐州那一张。黄州的是：`node tools/fetch-dem.mjs out/huangzhou 114.80 114.92 30.385 30.49 60`（193 列 × 195 行，每格约 60 米） |

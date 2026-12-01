@@ -10,6 +10,9 @@
 // 上面三段是头一种纪日（年号纪年、儒略历）的。公历的行迹（dating 写 gregorian）另有一段，在文件的最后：
 //   四、公历      公历的一天是第几天、星期几、复活节；一个日子占哪几天；年月的表；头尾和路上各处排在哪；它的那一份怎么做。
 // 两种纪日各走各的：不写 dating 的行迹，这里对它做的每一步都和添上第四段以前一样。
+// 最后还有一段，两种纪日都走到，可只有全程沙盘写了 roads.stopShows: "stop-years" 的才做事：
+//   五、照镜头  哪几段那一站的那一节装不下他（wide），播放起来不满五秒的一截留不留在眼前的画面里（playIn）。
+//               镜头和地面不在这里：谁来问、怎么摆，在 ./itineraryViews.ts；这里只管问（BarViews）、照时间轴自己的算法排一截一截。
 
 import type {
   Itinerary,
@@ -22,6 +25,12 @@ import type {
 } from '../../src/domain/itinerary';
 import type { RouteScene } from '../../src/domain/scene';
 import type { Figure } from '../../src/domain/types';
+import type { PiecePlace } from '../../src/stage/types';
+import { barScale } from '../../src/timebar/barScale';
+import { PLAY_RUN_MIN_S, PLAY_UNITS_A_SECOND } from '../../src/timebar/barState';
+import { whereInStretch } from '../../src/timebar/barWhere';
+// 只取一个类型：要问的那一件事长什么样（BarViews）。镜头那一边的程序这里不引，这个文件还是不读磁盘的纯函数
+import type { BarViews } from './itineraryViews';
 
 // ================================================================ 一、日子
 
@@ -242,8 +251,15 @@ const twoPlaces = (n: number): number => Math.round(n * 100) / 100;
  * 第一行括号里担保不了的公历月份（westernMonths 里 held 是 false 的）一段一段记在 plainMonths 里：时间轴在那些天只写年份。
  * route 是这位人物的全程沙盘（可以不给）：它写了 roads.stopShows: "stop-years" 的时候，站在不是这一截年月那一站的地名点上的一段多写一个 name
  *（placeNameOf）；没有写的沙盘、没有给沙盘的，做出来的和以前一个字节不差。公历的行迹（dating 写 gregorian）照第四段的办法做。
+ * views 是这座沙盘各节的镜头（可以不给；./itineraryViews.ts 照场景、地形文件和样式摆的）：沙盘写了 stop-years、又给了它的，
+ * 照第五段再写 wide、playIn。别的沙盘给不给都一样。
  */
-export function projectItinerary(itinerary: Itinerary, figure: Pick<Figure, 'name'>, route?: Pick<RouteScene, 'places' | 'roads'>): ItineraryBar {
+export function projectItinerary(itinerary: Itinerary, figure: Pick<Figure, 'name'>, route?: Pick<RouteScene, 'places' | 'roads'>, views?: BarViews): ItineraryBar {
+  return withViews(projectByDating(itinerary, figure, route), route, views);
+}
+
+/** 照纪日做出时间轴用的那一份（还没有照镜头算的那两样）。 */
+function projectByDating(itinerary: Itinerary, figure: Pick<Figure, 'name'>, route?: Pick<RouteScene, 'places' | 'roads'>): ItineraryBar {
   if (itinerary.dating === 'gregorian') return projectGregorian(itinerary, figure, route);
   const zero = dayZero(itinerary) ?? 0;
   const { numbers } = boundaryNumbers(itinerary);
@@ -559,4 +575,74 @@ function projectGregorian(itinerary: Itinerary, figure: Pick<Figure, 'name'>, ro
     last: { label: itinerary.last.label, says: itinerary.last.says },
     stretches,
   };
+}
+
+// ================================================================ 五、照镜头
+
+/** 一段路沿着走的先后取多少处来问：每六十四分之一取一处，连两头一共六十五处。 */
+export const VIEW_ROAD_STEPS = 64;
+
+/**
+ * 做出来的那一份里，第 index 段的小像都站过哪里：站着的一段是他的那一处；路上的一段是沿着走的六十五处
+ *（照日子匀着取，同页面那一边摆他用的是一个函数：src/timebar/barWhere.ts 的 whereInStretch）；沙盘上没有他的一段一处也没有。
+ */
+export function stretchPlaces(bar: Pick<ItineraryBar, 'stretches'>, index: number): PiecePlace[] {
+  const stretch = bar.stretches[index];
+  const from = index > 0 ? bar.stretches[index - 1].until : 0;
+  const days = stretch.ways ? Array.from({ length: VIEW_ROAD_STEPS + 1 }, (_, k) => from + ((stretch.until - from) * k) / VIEW_ROAD_STEPS) : [from];
+  return days.map((day) => whereInStretch(stretch, from, day)).filter((where): where is PiecePlace => where !== null);
+}
+
+/**
+ * 照镜头算的两样（做出来的那一份里的 wide、playIn），一段一个：
+ *   wide    这一段落在一站讲的年月里，而那一站的那一节装不下他（他站过的各处里有一处装不下）：时间轴停在这一段的时候看全程。
+ *   playIn  写在播放起来不满 PLAY_RUN_MIN_S 秒的一截的头一段上。从头播起，照时间轴换镜头的规矩一截一截走（src/timebar/barState.ts）：
+ *           播得满的一截换到它那一站的那一节；不满的一截，眼前摆着的要是某一站的那一节、这一截的每一段它又都装得下，写那一站的 id（不换），
+ *           不然写 "whole"（换到全程）；走出各站的年月，眼前是全程。一截多少个单位、每秒走几个，用的是时间轴自己的算法。
+ */
+export function viewFields(bar: ItineraryBar, views: BarViews): { wide: boolean[]; playIn: (string | undefined)[] } {
+  const list = bar.stretches;
+  const held = new Map<string, boolean>();
+  const holds = (index: number, stop: string): boolean => {
+    const key = `${index}|${stop}`;
+    let answer = held.get(key);
+    if (answer === undefined) {
+      answer = stretchPlaces(bar, index).every((where) => views.holds(stop, where));
+      held.set(key, answer);
+    }
+    return answer;
+  };
+  const wide = list.map((stretch, i) => stretch.group !== undefined && !holds(i, stretch.group));
+  const playIn: (string | undefined)[] = list.map(() => undefined);
+  const { blocks } = barScale(bar);
+  const pace = bar.sizes?.pace ?? PLAY_UNITS_A_SECOND;
+  /** 播到这里的时候眼前摆着的是哪一站的那一节；全程是 undefined。 */
+  let shown: string | undefined;
+  for (let i = 0; i < list.length; ) {
+    const stop = list[i].group;
+    let j = i + 1;
+    while (j < list.length && list[j].group === stop) j++;
+    if (stop === undefined) shown = undefined;
+    else if ((blocks[j - 1].u1 - blocks[i].u0) / pace >= PLAY_RUN_MIN_S) shown = stop;
+    else {
+      const stay = shown;
+      const keep = stay !== undefined && Array.from({ length: j - i }, (_, k) => i + k).every((index) => holds(index, stay));
+      playIn[i] = keep ? stay : 'whole';
+      if (!keep) shown = undefined;
+    }
+    i = j;
+  }
+  return { wide, playIn };
+}
+
+/** 全程沙盘写了 roads.stopShows: "stop-years"、又给了它各节的镜头的：把照镜头算的两样写进做出来的那一份（写在每一段的最后）。别的原样交回。 */
+function withViews(bar: ItineraryBar, route: Pick<RouteScene, 'roads'> | undefined, views: BarViews | undefined): ItineraryBar {
+  if (!views || route?.roads.stopShows !== 'stop-years') return bar;
+  const { wide, playIn } = viewFields(bar, views);
+  bar.stretches.forEach((stretch, i) => {
+    if (wide[i]) stretch.wide = true;
+    const keep = playIn[i];
+    if (keep !== undefined) stretch.playIn = keep;
+  });
+  return bar;
 }

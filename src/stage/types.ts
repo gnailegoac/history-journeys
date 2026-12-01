@@ -144,7 +144,9 @@ export interface StageReadout {
 
 /**
  * 小像站在哪。三种说法；页面只说这些，路的线在沙盘这一边：
- *   place  一个地名点上（场景里 places 的 id）；
+ *   place  一个地名点上（场景里 places 的 id）。name 可以不写；写了的（行迹里这一段带着这个地名点的名字）：眼前摆着的这一节的题签里
+ *          没有哪一条指着这个地名点的时候，沙盘在他旁边立出这个名字，同 spot 的那一条一样（读者选了“今名”、沙盘上指着它的题签又写了今名的，
+ *          写那个今名）；这一节里有它的题签就不立；
  *   road   一趟路上：ways 是走的那几截路，照走的先后，倒着走的前面一个减号（和场景文件里的写法一样）；
  *          从 from 到 to 沿着画出来的线匀着走，走到 k 成（0 到 1）。from、to 是这几截路接起来的两头（'start'、'end'），
  *          或者路上一处的经纬度（落在线上离它最近的一点）；
@@ -153,7 +155,7 @@ export interface StageReadout {
  *          没有印，不是链接；读者选了“今名”、这一处又有今名的写今名。他走了，名字跟着拿走。
  */
 export type PiecePlace =
-  | { on: 'place'; place: string }
+  | { on: 'place'; place: string; name?: string }
   | { on: 'road'; ways: string[]; from: PieceEnd; to: PieceEnd; k: number }
   | { on: 'spot'; way: string; at: [number, number]; name: string; modern?: string };
 

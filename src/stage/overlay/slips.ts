@@ -212,7 +212,10 @@ export const SEARCH_NAME_FAR_PX = 40;
 export const SEARCH_STEPS = 2000;
 /**
  * 比两份摆法用的数：一份摆法算多少，是下面各样加起来，越小越好。
- * 一条有点的题签不摆、一条引线太远，各比后面几样在一个画面上加得起来的都重——所以先比不摆的有几条，一样多再比太远的有几条，都一样多才比后面的。
+ * 一条有点的题签不摆、一条引线太远，比后面哪一样都重得多：平常的画面上后面几样加起来到不了一条太远的那么多，所以差不多总是先比不摆的有几条，
+ * 一样多再比太远的有几条，都一样多才比后面的。这不是算得出来的保证——三十条题签的引线两两交叉最多 435 处，一处 COST_CROSS 加起来是 17,400，
+ * 比一条太远的还多；挪了的一条比 SEARCH_NEAR_PX 长出来的那一截最多再加 75，他脚下那一条 200。找到的两份之间就只是“差不多总是”；
+ * 同 greedy 那一份比的时候这个先后有东西守着：最后明着数的那一遍（searchSlips 里的 tale）。
  */
 const COST_LOST = 1e6;
 const COST_FAR = 1e4;
@@ -291,7 +294,22 @@ interface Choice {
  * 一份也没找到，再找一遍只要比 greedy 那一份好的；还没有，就用 greedy 那一份。
  * 找到了的，最后明着数一遍（tale：看得见的有点的题签有几条没摆、几条引线太远，不管 base 里它们怎样）：比 greedy 那一份多一条没摆的，
  * 或者一样多而多一条太远的，还用 greedy 那一份——base 里就有没摆下的、站得远的题签的画面才会这样（greedy 会把它们重新摆一遍，找的时候不碰它们）。
- * 所以不管照 price 算还是明着数，摆出来的都不会比原来的整个重摆差。只看交来的东西：同样的 input 和 base，摆出来的总是同一份。
+ * 明着数以前还先看三样（dropped 问两回，nameGone），哪一样中了都用 greedy 那一份。说的都是看得见的有点的题签里，指着不许压的一块里面一点的：
+ * 他脚下那个地名点自己的那一条，点也落在他占的那一块里面的别的地名，他旁边立出的名字（它指的是他脚下）。
+ *   一、只看 base 里摆着的那几条：找到的这一份里有没摆的，greedy 那一份里一条也没有；
+ *   二、每一条都看（base 里就没摆下的、不参加找的也算，名字也算）：找到的这一份里有没摆的，greedy 那一份里一条也没有；
+ *   三、他旁边立出的名字（rank 小于 0）：找到的这一份里没摆，greedy 那一份里摆着。
+ * 缘故：实在摆不全的时候，“不摆它、别的都不动”常常是算下来最便宜的一份（它在原处碰着他，挪到哪里都要算钱；名字没有原处，站在哪里都要算；
+ * 不摆是哪一条都一样的 COST_LOST），明着数又同 greedy 那一份一样多；可是让开小像的那一个见指着他占的那一块里面、base 里摆着的一条没摆，
+ * 就不要整个重摆了（./placeAround.ts 的 under），它留在原处、压着他——greedy 那一份是把它挪到他旁边、不摆另一条。
+ * 一和二分开问：under 认的只是 base 里摆着的；greedy 那一份里另有一条 base 里就没摆下的也没摆的时候，二不中，要一来问。
+ * 名字另问：greedy 那一份里只要另有一条指着那一块里面的没摆，二也不中，名字就没有摆出来（greedy 那一份里它是头一个挑位置的）。
+ * 所以不管照 price 算还是明着数，摆出来的都不会比原来的整个重摆差；让开小像的那一个照 under 会不要的一份，要么 greedy 那一份它照样不要，
+ * 要么交回去的就是 greedy 那一份；greedy 那一份里指着那几块里面的各条都摆着的，交回去的一份里也都摆着；greedy 那一份里名字摆着的，
+ * 交回去的一份里也摆着。不是一条一条地守：base 里就没摆下的一条，greedy 那一份摆出来了、找到的这一份没摆，而 greedy 那一份里指着那几块
+ * 里面的另有一条没摆的，交回去的还可能是找到的这一份。他旁边立了名字的那一回还有一种：找到的这一份里指着那几块里面的两条都没摆
+ *（base 里都摆着），greedy 那一份只不摆其中一条——三样都不中，交回去的是找到的这一份（名字摆着，没有一条压着他，那两个地名都没有题签）。
+ * 只看交来的东西：同样的 input 和 base，摆出来的总是同一份。
  * 要改的话：几样东西孰轻孰重改上面那几个数；怎么找改 go 里“挑哪一条”“先试哪个位置”两处——“一份摆法算多少”和“不比 greedy 差”不用动。
  * tally 是给测试看的：试了几步；找到的那一份（没找到是 undefined）、greedy 那一份各算多少。
  */
@@ -544,6 +562,22 @@ export function searchSlips(input: StripInput, base?: StripPlacement[], tally?: 
   // greedy 那一份会把它们重新摆一遍，找的时候不碰它们），就还用 greedy 那一份
   const [lost, far] = tale(result);
   const [lostBefore, farBefore] = tale(greedy);
+  // 还有三样先看，哪一样中了都用 greedy 那一份。说的都是指着不许压的一块里面一点的有点的题签（他脚下那个地名点自己的那一条，
+  // 他旁边立出的名字）：实在摆不全的时候，找出来最便宜的常常是“不摆它、别的都不动”（它反正碰着他，挪到哪里都要算钱）；可是让开小像的
+  // 那一个见这样一条没摆就不要整个重摆了（./placeAround.ts 的 under），它留在原处、压着他——greedy 那一份是把它挪开、不摆另一条。
+  //   一、只看 base 里摆着的（under 认的就是这些）：找到的这一份里有没摆的，greedy 那一份里没有；
+  //   二、看每一条看得见的（base 里就没摆下的也算）：找到的这一份里有没摆的，greedy 那一份里没有；
+  //   三、他旁边立出的名字（rank 小于 0）：找到的这一份里没摆，greedy 那一份里摆着。
+  // 一和二分开问：greedy 那一份里要是另有一条 base 里就没摆下的也没摆，只问二就漏过去了。
+  // 三同前两样不是一个缘故：他旁边立了名字的那一回，让开小像的那一个不看 under；找到的这一份不摆名字，名字就是没有摆出来
+  const dropped = (placed: StripPlacement[], stood: boolean): boolean =>
+    input.strips.some((strip, index) => {
+      const p = placed[index];
+      if (lists[index] === undefined || strip.area || !p.hidden || (stood && without.get(strip.id)?.hidden !== false)) return false;
+      return avoid.some((box) => p.x > box.x0 && p.x < box.x1 && p.y > box.y0 && p.y < box.y1);
+    });
+  const nameGone = input.strips.some((strip, index) => strip.rank < 0 && lists[index] !== undefined && result[index].hidden && !greedy[index].hidden);
+  if ((dropped(result, true) && !dropped(greedy, true)) || (dropped(result, false) && !dropped(greedy, false)) || nameGone) return greedy;
   return lost > lostBefore || (lost === lostBefore && far > farBefore) ? greedy : result;
 }
 

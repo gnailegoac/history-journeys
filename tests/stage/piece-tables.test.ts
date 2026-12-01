@@ -10,7 +10,8 @@
 //   不压着他，离他不远（平着的纸条的沙盘上，他近处实在没有位置、整个重摆的那几回，引线多长是多长，连数印出来）；别的题签不压着他；
 //   时间轴停得住的每一处（站着的各段；路上的各段每八分之一一处），看的是停在那里时摆的那一节（头一天另外还有页面刚打开时摆的全程）：
 //   有点的题签没有一条压着他占的那一块，没有点的名字（一座山脉、一片海的名字）没有一条压着他本人；头一天和他站在一站自己的地名点上的各段，
-//   他脚下那个地名点自己的题签摆出来了；因为他没有画出来的题签连数印出来，题签离他占的那一块最近多少印出来；
+//   他脚下那个地名点自己的题签摆出来了，平着的纸条的沙盘上各站的题签这时候还都摆着、离自己那一点都不超过 70 像素；
+//   因为他没有画出来的题签、引线超过 70 像素的有点的题签连数印出来，题签离他占的那一块最近多少印出来；
 //   每一条题签的宽和高各多算 2 像素再查一遍（Node 里题签多大是照字体里的数算的，浏览器里量出来差一点）；
 //   平着的纸条的沙盘上整个重摆了几回印出来（这里摆的每一回都是从头摆的。照页面上题签层的规矩、同一节里带着上一处摆出来的那一份接着摆，
 //   试过：摆出来同从头摆的一条不差，所以不另查一遍）；
@@ -21,7 +22,8 @@
 // 真的：样式（登记表里的那一份）、小像的模型（src/stage/three/piece.ts）、全程沙盘的场景和算出来的地面、镜头（src/stage/three/rig.ts 的 placeCamera）、
 // 行迹（时间轴用的那一份）、页面那一边“这一段站在哪”（src/timebar/barWhere.ts）、立不立名字的规矩（src/stage/pieceWhere.ts 的 pieceName）、
 // 题签的两种摆法（竖着的 placeStrips，平着的 placeSlips）和“让开小像”的那一个（placeAround.ts）。平着的纸条只摆在地面的四个角围成的那一块里面：
-// 沙盘程序每一帧把这四个角交给它（rig.ts 的 groundCorners），这里摆的每一回也交。
+// 沙盘程序每一帧把这四个角交给它（rig.ts 的 groundCorners），这里摆的每一回也交。摆镜头、算点、摆题签用的画面是沙盘程序拿到的那么大
+//（比栏少一条一像素的边线：tests/support/itineraryViews.ts 的 BarPane），题签用大的还是小的看栏自己的宽——同页面上一样。
 
 import { Color, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
@@ -30,7 +32,7 @@ import type { NamesMode, RouteScene, RouteSection } from '../../src/domain/scene
 import { placeStrips } from '../../src/stage/overlay';
 import type { StripInput, StripPlacement, StripPlacer } from '../../src/stage/overlay';
 import type { LabelKind, YieldingPlacer } from '../../src/stage/overlay/types';
-import { NAME_LEADER_MAX_PX, PIECE_NAME, aroundPiece, leavesAt } from '../../src/stage/overlay/placeAround';
+import { LEADER_MAX_PX, NAME_LEADER_MAX_PX, PIECE_NAME, aroundPiece, leavesAt } from '../../src/stage/overlay/placeAround';
 import { slipKit } from '../../src/stage/overlay/slips';
 import { pieceName } from '../../src/stage/pieceWhere';
 import { labelKind } from '../../src/stage/styles';
@@ -48,7 +50,7 @@ import { madeUpRouteOf } from './support/madeUpRoute';
 import { style as madeUpStyle } from './support/madeUpStyle';
 import { realRouteScene, realSceneKeys } from './support/realScenes';
 import { NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES } from './support/standardPanes';
-import { labelSize, routeSectionStrips, stripSizeKind } from './support/stripSizes';
+import { isAreaName, labelSize, routeSectionStrips, stripSizeKind } from './support/stripSizes';
 import { styleFor } from './support/styles';
 
 /** content/ 里样式写了小像的全程沙盘（“人物/route”），和它的小像。 */
@@ -445,8 +447,9 @@ describe('每一座有行迹的全程沙盘：他站的地方眼前没有题签�
               cases++;
               texts.add(text);
               const box: Rect = { x0: f.x - HALF, y0: f.y - f.h, x1: f.x + HALF, y1: f.y + UNDER };
-              const strips = routeSectionStrips(scene, heading, pane.size.width, names, labels);
-              const size = labelSize(labels, text, stripSizeKind(pane.size.width));
+              // 题签用大的还是小的看栏自己的宽（paneWidth）；摆法拿到的画面是沙盘程序拿到的那么大（pane.size）
+              const strips = routeSectionStrips(scene, heading, pane.paneWidth, names, labels);
+              const size = labelSize(labels, text, stripSizeKind(pane.paneWidth));
               const input: StripInput = {
                 strips: [...strips, { id: PIECE_NAME, ...size, rank: strips.length }],
                 anchors: [...views.anchors(section, pane), { id: PIECE_NAME, x: f.x, y: f.y, visible: true }],
@@ -515,7 +518,7 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
   const LABEL_MARGIN_PX = 2;
 
   it.each(WALKED_NAMES)(
-    '%s：时间轴停得住的每一处（站着的各段；路上的各段每八分之一一处），看的是时间轴停在那里时摆的那一节（头一天另外还有页面刚打开时摆的全程），带时间轴的十一种栏，古名今名——有点的题签（带引线的，和紧贴着自己那一点、没有引线的）没有一条压着他占的那一块；没有点的名字没有一条压着他本人；头一天、和他站在一站自己的地名点上的各段（读者一打开、一进这一站就看见的），他脚下那个地名点自己的题签摆出来了；因为他没有画出来的题签（没有点的名字在自己那一圈里没处让的，有点的题签整个重摆也摆不下的）连数印出来，平着的纸条的沙盘上整个重摆了几回也印出来，题签离他占的那一块最近多少印出来；每一条题签的宽和高各多算 2 像素再查一遍，也都过',
+    '%s：时间轴停得住的每一处（站着的各段；路上的各段每八分之一一处），看的是时间轴停在那里时摆的那一节（头一天另外还有页面刚打开时摆的全程），带时间轴的十一种栏，古名今名——有点的题签（带引线的，和紧贴着自己那一点、没有引线的）没有一条压着他占的那一块；没有点的名字没有一条压着他本人；头一天、和他站在一站自己的地名点上的各段（读者一打开、一进这一站就看见的），他脚下那个地名点自己的题签摆出来了，平着的纸条的沙盘上各站的题签还都摆着、离自己那一点都不超过 70 像素；因为他没有画出来的题签（没有点的名字在自己那一圈里没处让的，有点的题签整个重摆也摆不下的）连数印出来，平着的纸条的沙盘上整个重摆了几回也印出来，引线超过 70 像素的有点的题签（没有他的时候不这么长的）也连数印出来，题签离他占的那一块最近多少印出来；每一条题签的宽和高各多算 2 像素再查一遍，也都过',
     { timeout: 900_000 },
     (name) => {
       const table = walked(name);
@@ -551,6 +554,10 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
       };
       /** 两块隔多远（挨着、叠着是 0）。 */
       const apart = (a: Rect, b: Rect): number => Math.hypot(Math.max(b.x0 - a.x1, 0, a.x0 - b.x1), Math.max(b.y0 - a.y1, 0, a.y0 - b.y1));
+      /** 一条摆好的题签的引线多长（没有引线是 0）。 */
+      const reachOf = (p: StripPlacement): number => (p.leader ? Math.hypot(p.leader[2] - p.leader[0], p.leader[3] - p.leader[1]) : 0);
+      /** 各站的题签：指着一站自己的地名点的各条（没有点的名字不算）。 */
+      const stopSlips = new Set(scene.strips.filter((strip) => !isAreaName(scene, strip.id) && (scene.places.find((place) => place.id === strip.of)?.stops?.length ?? 0) > 0).map((strip) => strip.id));
       /** 栏的名字只留大小（“768 × 669”）。 */
       const list = (found: Map<string, Set<string>>): string => [...found].map(([key, panes]) => `${key}（${panes.size} 种栏：${[...panes].map((pane) => pane.split('，')[0]).join('、')}）`).join('\n  ');
       const stretchesOf = (found: Map<string, Set<string>>): number => new Set([...found.keys()].map((key) => key.split('｜')[1].split(' ')[0])).size;
@@ -575,6 +582,11 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
         /** 没有他的时候摆得出来、他停在这里的时候没有画的：没有点的名字，有点的题签。 */
         const areaGone = new Map<string, Set<string>>();
         const pointedGone = new Map<string, Set<string>>();
+        /** 有点的题签引线超过 70 像素的（没有他的时候不这么长的）。 */
+        const farAway = new Map<string, Set<string>>();
+        /** 头一天、他站在一站自己的地名点上的时候：哪一站的题签没有摆出来，或者离自己那一点超过 70 像素。 */
+        const stopFar = new Map<string, Set<string>>();
+        let longest = { px: 0, where: '' };
         let looked = 0;
         let rests = 0;
         let nearest = { px: Infinity, where: '' };
@@ -599,8 +611,8 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
                   const box: Rect = { x0: f.x - HALF, y0: f.y - f.h, x1: f.x + HALF, y1: f.y + UNDER };
                   const body: Rect = { x0: f.x - f.h * 0.2, y0: f.y - f.h, x1: f.x + f.h * 0.2, y1: f.y };
                   const wider = <T extends { w: number; h: number }>(strip: T): T => ({ ...strip, w: strip.w + grow, h: strip.h + grow });
-                  const strips = routeSectionStrips(scene, heading, pane.size.width, names, labels).map(wider);
-                  const mine = text === '' ? [] : [wider({ id: PIECE_NAME, ...labelSize(labels, text, stripSizeKind(pane.size.width)), rank: strips.length })];
+                  const strips = routeSectionStrips(scene, heading, pane.paneWidth, names, labels).map(wider);
+                  const mine = text === '' ? [] : [wider({ id: PIECE_NAME, ...labelSize(labels, text, stripSizeKind(pane.paneWidth)), rank: strips.length })];
                   const input: StripInput = {
                     strips: [...strips, ...mine],
                     anchors: text === '' ? views.anchors(section, pane) : [...views.anchors(section, pane), { id: PIECE_NAME, x: f.x, y: f.y, visible: true }],
@@ -613,15 +625,23 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
                   const before = wholes;
                   const placed = placer()(input).slice(0, strips.length);
                   if (wholes > before) replaced.add(`${heading}｜${stretch.id}${at}`);
-                  // 有没画出来的：没有他的时候摆一遍，看是不是因为他
-                  const without = placed.some((p) => p.hidden) ? placer()({ ...input, strips, anchors: views.anchors(section, pane), avoid: undefined }) : undefined;
+                  // 有没画出来的、有引线超过 70 像素的：没有他的时候摆一遍，看是不是因为他
+                  const without = placed.some((p) => p.hidden || reachOf(p) > LEADER_MAX_PX) ? placer()({ ...input, strips, anchors: views.anchors(section, pane), avoid: undefined }) : undefined;
                   placed.forEach((p, k) => {
                     const key = `${heading}｜${stretch.id} ${stretch.label}${at}：${p.id}`;
                     const isArea = (strips[k] as { area?: boolean }).area === true;
                     if (p.hidden) {
                       if (own.includes(p.id)) note(ownGone, key, pane.name);
-                      if (without && !without[k].hidden) note(isArea ? areaGone : pointedGone, key, pane.name);
+                      if (without && !without[k].hidden) {
+                        note(isArea ? areaGone : pointedGone, key, pane.name);
+                        if (met && stopSlips.has(p.id)) note(stopFar, key, pane.name);
+                      }
                       return;
+                    }
+                    if (!isArea && without && reachOf(p) > LEADER_MAX_PX && reachOf(without[k]) <= LEADER_MAX_PX) {
+                      note(farAway, key, pane.name);
+                      if (met && stopSlips.has(p.id)) note(stopFar, key, pane.name);
+                      if (reachOf(p) > longest.px) longest = { px: reachOf(p), where: `${pane.name.split('，')[0]} ${key}` };
                     }
                     const rect = rectOf(p, strips[k]);
                     const gap = apart(rect, box);
@@ -649,10 +669,16 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
               ? `整个重摆的 ${wholes} 回（${new Set([...replaced].map((key) => key.split('｜')[1].split('，')[0])).size} 段、${replaced.size} 处）`
               : '整个重摆了几回这里不数（竖着的纸条的沙盘：数的办法在平着的纸条的沙盘上才用得上）'),
         );
+        console.log(
+          `${name}${sized}：有点的题签引线超过 ${LEADER_MAX_PX} 像素的（没有他的时候不这么长的）${farAway.size === 0 ? '没有' : `${stretchesOf(farAway)} 段、${farAway.size} 处（${byLabel(farAway)}），最长 ${longest.px.toFixed(0)} 像素（${longest.where}）`}；` +
+            `头一天、他站在一站自己的地名点上的时候，各站的题签没有摆出来或者离自己那一点超过 ${LEADER_MAX_PX} 像素的：${stopFar.size === 0 ? '没有' : `${stretchesOf(stopFar)} 段、${stopFar.size} 处\n  ${list(stopFar)}`}`,
+        );
         expect(looked).toBeGreaterThan(rests);
         expect([...pointed.keys()], `有点的题签压着停着的他${sized}`).toEqual([]);
         expect([...area.keys()], `没有点的名字压着他本人${sized}`).toEqual([]);
         expect([...ownGone.keys()], `头一天、他站在一站自己的地名点上的时候，他脚下那个地名点自己的题签没有摆出来${sized}`).toEqual([]);
+        // 平着的纸条的沙盘（整个重摆是找出来的）守着这一条；竖着的纸条的沙盘上只印出来
+        if (labels === 'slip') expect([...stopFar.keys()], `头一天、他站在一站自己的地名点上的时候，有一站的题签没有摆出来或者离自己那一点超过 ${LEADER_MAX_PX} 像素${sized}`).toEqual([]);
       }
     },
   );

@@ -15,6 +15,8 @@
 //         给了地面的四个角（input.ground）：纸条的四个角都要落在那一块里面、离边至少 3 像素——出去的先朝那一块的中间横着推回来，
 //         推不回来再竖着推，还不行就不要这个位置。远处的题签不查这一条（它本来就站在沙盘边上、朝着外面）。
 //       竖着的纸条的摆法一个字没有动：这里是另写的一份，不是在它里面加岔路。
+//       还有一处：给了不许压的那几块（全程沙盘上停着的小像）、读者的手又没有在动的那一回——每一条都躲着那几块的“整个重摆”——
+//       不是照先后从头挑，是从没有那几块的时候摆的那一份起找出来的（searchSlips，讲法在它头上）。没有那几块的时候不走它。
 //   三、定格图那一边地面的四个角怎么算（ground）：照清单里记的镜头，和沙盘程序投一点到画面上是同一个算法。
 
 import type { LabelKit, LabelKitMaker, ScreenPoint, StripInput, StripPlacement, StripPlacer, YieldingPlacer } from './types';
@@ -92,6 +94,9 @@ interface Taken {
  * 平着的纸条的摆法。接的东西、交回去的东西和 placeStrips 一样（见 ./types.ts）；多看两样：strips 里的 area，和 ground。
  */
 export function placeSlips(input: StripInput, prev?: StripPlacement[], opts?: { moving?: boolean }): StripPlacement[] {
+  // 给了不许压的那几块、读者的手又没有在动：这是每一条都躲着那几块的“整个重摆”，平着的纸条是找出来的（见 searchSlips）。
+  // 这时候交来的 prev 是没有那几块的时候摆的那一份（让开小像的那一个交的就是它）
+  if (input.avoid?.length && opts?.moving !== true) return searchSlips(input, prev);
   const moving = opts?.moving === true && prev !== undefined;
   const placed = arrange(input, prev, moving);
   if (moving || prev === undefined || !placed.some(leftOut)) return placed;
@@ -104,7 +109,8 @@ function leftOut(p: StripPlacement): boolean {
   return p.hidden && p.why === 'room';
 }
 
-function arrange(input: StripInput, prev: StripPlacement[] | undefined, moving: boolean): StripPlacement[] {
+/** ready：每一条的候选位置已经算好了的（照 strips 的先后，看不见的一条是 undefined），就不再算一遍——只有 searchSlips 交。 */
+function arrange(input: StripInput, prev: StripPlacement[] | undefined, moving: boolean, ready?: (Candidate[] | undefined)[]): StripPlacement[] {
   const { size, insets } = input;
   const free: Rect = { x0: insets.left + MARGIN, y0: insets.top + MARGIN, x1: size.width - insets.right - MARGIN, y1: size.height - insets.bottom - MARGIN };
   const gap = SLIP_GAP * clamp(size.width / GAP_FULL_WIDTH, 0.5, 1);
@@ -166,7 +172,7 @@ function arrange(input: StripInput, prev: StripPlacement[] | undefined, moving: 
     // 没摆过的、手没有在动的，照常把每一个候选的位置都算出来。让开小像的那一个（./placeAround.ts）给他旁边的名字一个号一个号地试的时候，
     // 每试一个号就照“手还在动”摆一遍：这样每一遍只算各条原来的那一个位置
     const only = moving ? (was?.slot ?? (was?.why === 'room' || was?.why === 'area' ? -1 : undefined)) : undefined;
-    const all = area ? areaCandidates(strip, anchor, free, was?.slot, avoid, inside, only) : candidates(strip, anchor, free, gap, was?.slot, avoid, inside, only);
+    const all = ready?.[index] ?? (area ? areaCandidates(strip, anchor, free, was?.slot, avoid, inside, only) : candidates(strip, anchor, free, gap, was?.slot, avoid, inside, only));
 
     let pick: Candidate | undefined;
     if (moving && was?.slot !== undefined) {
@@ -191,6 +197,354 @@ function arrange(input: StripInput, prev: StripPlacement[] | undefined, moving: 
 
 function shown(id: string, c: Candidate, area: boolean): StripPlacement {
   return { id, x: c.x, y: c.y, hidden: false, leader: area ? null : c.leader, slot: c.slot };
+}
+
+// ---------------------------------------------------------------- 整个重摆：找出来的
+
+/** 有点的一条的引线超过这么多像素算“太远”。同 ./placeAround.ts 的 LEADER_MAX_PX 是一个数（这一块不引那个文件；两个数一样由测试守着）。 */
+export const SEARCH_FAR_PX = 70;
+/** 他旁边立出的名字（整个重摆的那一回它的 rank 小于 0）从他占的那一块的边上量，超过这么多像素算太远。同 NAME_LEADER_MAX_PX 是一个数。 */
+export const SEARCH_NAME_FAR_PX = 40;
+/**
+ * 找的工夫的上限：一遍最多试这么多步（一步是给一条题签定一个位置试试），到了就用已经找到的里面最好的一份。一共最多找两遍
+ *（先找“没有一条不摆、没有一条太远”的；一份也没找到，再找只要比原来的整个重摆好的），所以一回整个重摆最多试两倍这么多步。
+ */
+export const SEARCH_STEPS = 2000;
+/**
+ * 比两份摆法用的数：一份摆法算多少，是下面各样加起来，越小越好。
+ * 一条有点的题签不摆、一条引线太远，各比后面几样在一个画面上加得起来的都重——所以先比不摆的有几条，一样多再比太远的有几条，都一样多才比后面的。
+ */
+const COST_LOST = 1e6;
+const COST_FAR = 1e4;
+/** 一条有点的题签挪了地方：这么多，另加新位置的代价（四边的位置是摆法自己算的那个数：哪一边、多远、偏几格）。 */
+const COST_MOVED = 6;
+/**
+ * 绕着那一点一圈一圈找出来的位置：摆法自己一律从 60 算起、照圈的半径（到纸条正中）加，一条宽纸条紧挨着它的点也算得很贵。
+ * 找的时候照引线真的多长算：这么多起，每像素再加这么多。
+ */
+const COST_RING = 24;
+const COST_RING_PX = 0.6;
+/** 指着不许压的一块里面一点的题签（他脚下那个地名点自己的，他旁边立出的名字）：引线露在那一块外面的一截，每像素另加这么多——它离他越近越好。 */
+const COST_UNDER_PX = 1;
+/**
+ * 挪了地方的有点的一条，引线（指着那几块里面一点的，只量露在外面的一截）比这么多像素还长的那一截，每像素另加这么多：
+ * 还没到“太远”，可是一条五六十像素的引线已经要读的人顺着线去找——宁可多挪一条近处的，也不留一条这么长的。
+ */
+const SEARCH_NEAR_PX = 45;
+const COST_LONG_PX = 3;
+/** 指着那几块里面一点的一条（他脚下那个地名点自己的题签：读的人头一个找的就是它），长出来的那一截每像素加的是这么多。 */
+const COST_UNDER_LONG_PX = 8;
+/** 两条引线交叉（两条都留在原处的不算：那是没有那几块的时候就有的），一处这么多。 */
+const COST_CROSS = 40;
+/** 一个没有点的名字挪了地方：这么多，另加摆法给新位置算的代价的四分之一；不画了：这么多。 */
+const COST_AREA_MOVED = 20;
+const COST_AREA_GONE = 60;
+/** 一条题签太远的候选位置只留最便宜的这么多个（近处都站不下的时候才用得上）。 */
+const FAR_KEPT = 8;
+/** 一条题签的各个位置里，要挤开的是同样几条题签的，只试最便宜的这么多个。 */
+const SAME_KICKS = 3;
+/** 照上面那个数找完了、工夫还有剩的时候，放宽到这么多个再找。 */
+const SAME_KICKS_WIDE = 8;
+/**
+ * 一遍里先只要算下来比这么多便宜的一份（平常找到的一份是一两百、三百多），一份也没有才放到那一遍的上限：
+ * 起头要得松（原来的整个重摆里有一条太远的时候，上限是 COST_FAR），走不通的路断得晚，两千步里可能一份也碰不上。
+ */
+const COST_EASY = 400;
+
+/**
+ * 找的时候一条题签能取的一样：站在 c 上（null 是这一回不摆），算多少；ext 是 c 连引线一起占的方块、放宽了一圈，两样碰不碰先拿它粗比；
+ * hits 是它同别的哪几条题签“留在原处”的位置碰（一条一位）；line 是它的引线（没有点的名字、不摆的没有），
+ * xs 是它的引线同别的哪几条题签“留在原处”的引线交叉（一条一位）。
+ */
+interface Choice {
+  c: Candidate | null;
+  cost: number;
+  ext: Rect | null;
+  hits: number;
+  line: Candidate['leader'] | null;
+  xs: number;
+}
+
+/**
+ * 平着的纸条的“整个重摆”（给了不许压的那几块 input.avoid，读者的手没有在动）。base 是没有那几块的时候摆的那一份
+ *（让开小像的那一个交来的；不交就在这里照没有那几块摆一遍，rank 小于 0 的那一条——他旁边立出的名字——不在里面）。
+ *
+ * 原来的整个重摆是每一条照要紧的先后躲着那几块从头挑（下面的 greedy，现在还每一回算出来）：先挑的占了近处，后挑的被挤到很远。这里是找。
+ *
+ * 一份摆法算多少（price，越小越好）：
+ *   base 里摆着、现在还站得住的一条（没有压着那几块，引线也没有从上面穿过去）留在原处，不算钱；
+ *   别的位置都算钱——挪了地方的那一份，加上那个位置的代价；引线太远另加 COST_FAR，有点的一条不摆是 COST_LOST；
+ *   引线比 SEARCH_NEAR_PX 还长的那一截每像素另加（他脚下那个地名点自己的题签加得更多）；
+ *   两条引线交叉、里头至少有一条是挪了的，一处加 COST_CROSS；
+ *   没有点的名字挪了、不画了各有各的数（见上面那几个数的讲法）。
+ *   所以一条已经站着的题签只在给别的腾地方的时候才挪（不用腾地方的话，留在原处是它最便宜的），挪了就挑它自己最好的位置；
+ *   他和挪了的题签都没有碰着的名字留在原处；别的都一样的时候，挪得少的一份便宜。
+ *   这个数只算他弄出来的：base 里就没摆下的一条不参加（找出来的一份里它也不摆），base 里就站得远的一条留在原处不算钱。
+ * 找法（go）是一条一条定下去、走不通就退回来：
+ *   每一步先看还没定的各条在“同已经定了的都不碰”的位置里最便宜的是哪一个。这些加起来已经不比找到过的最好的一份便宜，就不往下走。
+ *   还没定的各条最便宜的都是“留在原处”：这一份就成了（base 里的各条本来互不相碰），记下来，往后只要比它便宜的。
+ *   不然挑一条来定：有点的先于没有点的名字；有点的里面，近处只剩一个位置的最先，然后是最便宜的位置最贵的那一条。
+ *   它的位置先试挤开别的题签少的（少挪几条），一样多的先试便宜的；要挤开的是同样几条的，只试最便宜的 SAME_KICKS 个——
+ *   这样找完了工夫还有剩，放宽到 SAME_KICKS_WIDE 个，用剩下的工夫再找（只要比已经找到的还便宜的）。
+ *   一遍最多试 SEARCH_STEPS 步。参加找的题签多过三十条的画面不找（一条一位地记，记不下），用 greedy 那一份。
+ * 先找一遍“比 greedy 那一份好、又没有一条不摆、没有一条太远”的（这一遍起头只要算下来比 COST_EASY 便宜的，一份也没有才放开）；
+ * 一份也没找到，再找一遍只要比 greedy 那一份好的；还没有，就用 greedy 那一份。
+ * 找到了的，最后明着数一遍（tale：看得见的有点的题签有几条没摆、几条引线太远，不管 base 里它们怎样）：比 greedy 那一份多一条没摆的，
+ * 或者一样多而多一条太远的，还用 greedy 那一份——base 里就有没摆下的、站得远的题签的画面才会这样（greedy 会把它们重新摆一遍，找的时候不碰它们）。
+ * 所以不管照 price 算还是明着数，摆出来的都不会比原来的整个重摆差。只看交来的东西：同样的 input 和 base，摆出来的总是同一份。
+ * 要改的话：几样东西孰轻孰重改上面那几个数；怎么找改 go 里“挑哪一条”“先试哪个位置”两处——“一份摆法算多少”和“不比 greedy 差”不用动。
+ * tally 是给测试看的：试了几步；找到的那一份（没找到是 undefined）、greedy 那一份各算多少。
+ */
+export function searchSlips(input: StripInput, base?: StripPlacement[], tally?: { steps: number; found?: number; greedy?: number }): StripPlacement[] {
+  const { size, insets } = input;
+  const free: Rect = { x0: insets.left + MARGIN, y0: insets.top + MARGIN, x1: size.width - insets.right - MARGIN, y1: size.height - insets.bottom - MARGIN };
+  const gap = SLIP_GAP * clamp(size.width / GAP_FULL_WIDTH, 0.5, 1);
+  const anchors = new Map(input.anchors.map((anchor) => [anchor.id, anchor]));
+  const avoid = input.avoid ?? [];
+  const inside = insideOf(input.ground);
+  const without = new Map((base ?? arrange({ ...input, strips: input.strips.filter((strip) => strip.rank >= 0), avoid: undefined }, undefined, false)).map((p) => [p.id, p]));
+
+  // 每一条看得见的题签的候选位置（躲着那几块的），算一遍，原来的摆法和找都用它
+  const lists = input.strips.map((strip) => {
+    const anchor = anchors.get(strip.id);
+    if (!anchor || !seen(anchor, free)) return undefined;
+    return strip.area ? areaCandidates(strip, anchor, free, undefined, avoid, inside) : candidates(strip, anchor, free, gap, undefined, avoid, inside);
+  });
+  const greedy = arrange(input, undefined, false, lists);
+
+  /** 每一条有点的、看得见的题签指的那一点：别的题签不压它。 */
+  const dots = input.strips.flatMap((strip, i) => (lists[i] && !strip.area ? [{ id: strip.id, rect: dotRect(anchors.get(strip.id) as Anchor) }] : []));
+  /**
+   * 一条引线全长多少，在不许压的那几块外面的一截多长。它指的那一点在一块里面的（他脚下那个地名点自己的题签，他旁边立出的名字），
+   * 外面的一截比全长短；别的两个数一样。
+   */
+  const spans = ([ax, ay, bx, by]: Candidate['leader']): [number, number] => {
+    let from = 0;
+    for (const box of avoid) {
+      if (!(ax > box.x0 && ax < box.x1 && ay > box.y0 && ay < box.y1)) continue;
+      const tx = bx === ax ? 1 : ((bx > ax ? box.x1 : box.x0) - ax) / (bx - ax);
+      const ty = by === ay ? 1 : ((by > ay ? box.y1 : box.y0) - ay) / (by - ay);
+      from = Math.max(from, Math.min(1, tx, ty));
+    }
+    const whole = Math.hypot(bx - ax, by - ay);
+    return [whole, whole * (1 - from)];
+  };
+  /** 一条题签站在 c 上算多少；home 是它在 base 里的位置（还站得住的话）。 */
+  const price = (strip: Strip, c: Candidate, home: Candidate | undefined): number => {
+    if (c === home) return 0;
+    if (strip.area) return COST_AREA_MOVED + c.cost / 4;
+    const [whole, outside] = spans(c.leader);
+    const far = strip.rank < 0 ? outside > SEARCH_NAME_FAR_PX : whole > SEARCH_FAR_PX;
+    const long = Math.max(0, outside - SEARCH_NEAR_PX) * (outside < whole ? COST_UNDER_LONG_PX : COST_LONG_PX);
+    return COST_MOVED + (c.slot < RING_SLOT ? c.cost : COST_RING + whole * COST_RING_PX) + (outside < whole ? outside * COST_UNDER_PX : 0) + long + (far ? COST_FAR : 0);
+  };
+  /**
+   * 一份摆好的里面，看得见的有点的题签有几条没摆、几条引线太远——明着数，不管没有那几块的时候它们怎样
+   *（price 只算他弄出来的：base 里就没摆下的不参加，base 里就站得远的留在原处不算钱）。
+   */
+  const tale = (placed: StripPlacement[]): [number, number] => {
+    let lost = 0;
+    let far = 0;
+    input.strips.forEach((strip, index) => {
+      if (!lists[index] || strip.area) return;
+      const { hidden, leader } = placed[index];
+      if (hidden || !leader) return void lost++;
+      const [whole, outside] = spans(leader);
+      if (strip.rank < 0 ? outside > SEARCH_NAME_FAR_PX : whole > SEARCH_FAR_PX) far++;
+    });
+    return [lost, far];
+  };
+  const extent = (c: Candidate): Rect =>
+    grow({ x0: Math.min(c.rect.x0, c.leader[0]), y0: Math.min(c.rect.y0, c.leader[1]), x1: Math.max(c.rect.x1, c.leader[0]), y1: Math.max(c.rect.y1, c.leader[1]) }, GUTTER);
+
+  /** 参加找的各条：看得见、base 里摆着的（和 base 里没有的——他旁边立出的名字）。base 里就没摆下的不参加，这一回也不摆。 */
+  const labels = input.strips.flatMap((strip, index) => {
+    const all = lists[index];
+    const was = without.get(strip.id);
+    if (!all || was?.hidden) return [];
+    const open = all.filter((c) => dots.every((dot) => dot.id === strip.id || !overlaps(dot.rect, c.rect)));
+    const home = was && open.find((c) => c.slot === was.slot && c.x === was.x && c.y === was.y);
+    // 能取的各样从便宜到贵：留在原处（不算钱）最前，太远的只留头几个，最后是不摆
+    const priced = open.map((c): Choice => ({ c, cost: price(strip, c, home), ext: extent(c), hits: 0, line: strip.area ? null : c.leader, xs: 0 })).sort((a, b) => a.cost - b.cost);
+    const choices = [...priced.filter((choice) => choice.cost < COST_FAR), ...priced.filter((choice) => choice.cost >= COST_FAR).slice(0, FAR_KEPT)];
+    choices.push({ c: null, cost: strip.area ? COST_AREA_GONE : COST_LOST, ext: null, hits: 0, line: null, xs: 0 });
+    return [{ strip, index, all, home, choices }];
+  });
+  // 一条一位地记（下面的 hits、calm、pointed）：题签多得一个数记不下的画面不找，照原来的摆
+  if (labels.length > 30) return greedy;
+
+  /** 两个位置碰不碰（同 arrange 里的 allowed 是一样的三条：纸条挨得太近、引线穿过对方的纸条）。 */
+  const clash = (a: Choice, b: Choice): boolean => {
+    if (!a.c || !b.c || !overlaps(a.ext as Rect, b.ext as Rect)) return false;
+    return overlaps(grow(a.c.rect, GUTTER), b.c.rect) || crosses(a.c.leader, b.c.rect) || crosses(b.c.leader, a.c.rect);
+  };
+  /** 哪几条是有点的（一条一位）。 */
+  let pointed = 0;
+  labels.forEach(({ strip, choices }, i) => {
+    if (!strip.area) pointed |= 1 << i;
+    // 每一样同别的哪几条“留在原处”的位置碰（hits）：取了它，那几条就得挪；不碰、只是两条引线交叉的记在 xs 里
+    for (const choice of choices) labels.forEach((other, j) => {
+      if (j === i || !other.home) return;
+      if (clash(other.choices[0], choice)) choice.hits |= 1 << j;
+      else if (choice.line && other.choices[0].line && meets(choice.line, other.choices[0].line)) choice.xs |= 1 << j;
+    });
+  });
+  /** greedy 那一份照同一种算法算多少（交叉的引线也照样数：两条都留在原处的不算）。 */
+  const stood = labels.map(({ index, all, home }) => {
+    const p = greedy[index];
+    const c = p.hidden ? undefined : all.find((item) => item.slot === p.slot);
+    return { c, moved: c !== home };
+  });
+  let worth = labels.reduce((sum, { strip, home }, i) => {
+    const { c } = stood[i];
+    return sum + (c ? price(strip, c, home) : strip.area ? COST_AREA_GONE : COST_LOST);
+  }, 0);
+  stood.forEach((a, i) => {
+    for (let j = 0; j < i; j++) {
+      const b = stood[j];
+      if (a.c && b.c && (a.moved || b.moved) && !labels[i].strip.area && !labels[j].strip.area && meets(a.c.leader, b.c.leader)) worth += COST_CROSS;
+    }
+  });
+
+  /** 已经定了的各条取的那一样（照定的先后）；open 是哪几条还没定。 */
+  const picked: Choice[] = [];
+  const open = labels.map(() => true);
+  /** 找到过的最好的一份算多少（起头是“要比它好才算数”的那个数）、每一条取的第几样。 */
+  let best = 0;
+  let found: number[] | undefined;
+  let steps = 0;
+  let left = 0;
+  /** 要挤开的是同样几条的位置，这一回试几个。 */
+  let width = SAME_KICKS;
+  /** 一份也还没找到的时候，工夫剩到这么多步就先停（留给后面放开了找）；找到过了就一直用到完。 */
+  let hold = 0;
+  const fits = (choice: Choice): boolean => {
+    for (const other of picked) if (clash(other, choice)) return false;
+    return true;
+  };
+  /**
+   * sum 是已经定了的各条加起来多少；from 是每一条从第几样看起（定了的就是它取的那一样；没定的，这以前的各样同已经定了的碰，不用再看）。
+   */
+  const go = (sum: number, from: number[]): void => {
+    const first = from.slice();
+    let bound = sum;
+    let next = -1;
+    let most = 0;
+    /** 还没定、又还留得在原处的各条（一条一位）。 */
+    let calm = 0;
+    labels.forEach(({ choices, strip }, i) => {
+      if (!open[i]) return;
+      // 同已经定了的都不碰的里面最便宜的一样（最后一样——不摆——同谁都不碰，一定找得到）
+      let k = first[i];
+      while (!fits(choices[k])) k++;
+      first[i] = k;
+      const cost = choices[k].cost;
+      bound += cost;
+      if (cost <= 0) {
+        calm |= 1 << i;
+        return;
+      }
+      // 先定哪一条：有点的排在没有点的名字前头（名字摆不下只是不画，卡不住别的）；有点的里面，近处只剩这一个位置的最先
+      //（它没得挑，早定了好早知道别的还站不站得下），然后是最便宜的位置最贵的
+      let key = cost;
+      if (!strip.area) {
+        key += 4 * COST_LOST;
+        let other = k + 1;
+        while (cost < COST_FAR && choices[other].cost < COST_FAR && !fits(choices[other])) other++;
+        if (cost < COST_FAR && choices[other].cost >= COST_FAR) key += 4 * COST_LOST;
+      }
+      if (key > most) {
+        most = key;
+        next = i;
+      }
+    });
+    if (bound >= best) return;
+    if (next < 0) {
+      // 剩下的各条最便宜的都是留在原处：这一份成了（base 里的各条本来就互不相碰）。定了的各条的引线同留在原处的引线交叉的，这时候才数得出来
+      let total = bound;
+      for (const choice of picked) for (let set = choice.xs & calm; set; set &= set - 1) total += COST_CROSS;
+      if (total >= best) return;
+      best = total;
+      found = first;
+      return;
+    }
+    const { choices } = labels[next];
+    const rest = bound - choices[first[next]].cost;
+    /** 这一条取第 k 样算多少：它自己的，加上它的引线同已经定了的各条的引线交叉的。 */
+    const costs: number[] = [];
+    // 这一条能取的各样（同已经定了的都不碰、又还可能比找到过的便宜的），照“要挤开几条还留在原处的有点的题签”分开放：
+    // 先试挤开得少的（少挪几条），一样多的先试便宜的
+    const tries: number[][] = [];
+    for (let k = first[next]; k < choices.length && rest + choices[k].cost < best; k++) {
+      const { line } = choices[k];
+      if (!fits(choices[k])) continue;
+      costs[k] = choices[k].cost;
+      if (line) for (const other of picked) if (other.line && meets(other.line, line)) costs[k] += COST_CROSS;
+      let kicks = 0;
+      for (let set = choices[k].hits & calm & pointed; set; set &= set - 1) kicks++;
+      (tries[kicks] = tries[kicks] ?? []).push(k);
+    }
+    // 要挤开的是同样几条的位置，只试最便宜的 SAME_KICKS 个
+    const tried = new Map<number, number>();
+    open[next] = false;
+    for (const group of tries) {
+      for (const k of group ?? []) {
+        const set = choices[k].hits & calm;
+        const times = tried.get(set) ?? 0;
+        if (left <= (found ? 0 : hold)) break;
+        if (times >= width || rest + costs[k] >= best) continue;
+        tried.set(set, times + 1);
+        left--;
+        steps++;
+        first[next] = k;
+        picked.push(choices[k]);
+        go(sum + costs[k], first);
+        picked.pop();
+      }
+    }
+    open[next] = true;
+  };
+  /**
+   * 找一遍（一共最多试 SEARCH_STEPS 步）：只要比 limit 便宜的。先照“要挤开的是同样几条的只试 SAME_KICKS 个”找
+   *（easy 的那一遍起头只要比 COST_EASY 便宜的，没有再放到 limit）；这样找完了工夫还有剩，
+   * 放宽到 SAME_KICKS_WIDE 个，用剩下的工夫再找（只要比已经找到的还便宜的）。
+   */
+  const run = (limit: number, easy: boolean): void => {
+    left = SEARCH_STEPS;
+    width = SAME_KICKS;
+    // easy：先只要算得便宜的（比 COST_EASY 便宜）——要得紧，走不通的路早早就断了，平常的画面这一下就找到了；一份也没有，再放到 limit
+    best = easy ? Math.min(limit, COST_EASY) : limit;
+    // 要得紧的这一下一份也找不到的话，最多用这一遍一半的工夫（很挤的画面上最好的一份也比 COST_EASY 贵）
+    hold = best < limit ? SEARCH_STEPS / 2 : 0;
+    go(0, labels.map(() => 0));
+    hold = 0;
+    if (!found && best < limit && left > 0) {
+      best = limit;
+      go(0, labels.map(() => 0));
+    }
+    if (left <= 0) return;
+    width = SAME_KICKS_WIDE;
+    go(0, labels.map(() => 0));
+  };
+  // 先找比原来的整个重摆好、又没有一条不摆、没有一条太远的；找不到（没有这样的摆法，或者工夫用完了），再找只要比原来好的
+  run(Math.min(worth, COST_FAR), true);
+  if (!found && worth > COST_FAR) run(worth, false);
+  if (tally) Object.assign(tally, { steps, found: found ? best : undefined, greedy: worth });
+  if (!found) return greedy;
+  const chosen = found;
+  const result = input.strips.map((strip, index): StripPlacement => {
+    const anchor = anchors.get(strip.id);
+    return { id: strip.id, x: anchor?.x ?? 0, y: anchor?.y ?? 0, hidden: true, leader: null, why: lists[index] ? (strip.area ? 'area' : 'room') : 'unseen' };
+  });
+  labels.forEach(({ strip, index, choices }, i) => {
+    const { c } = choices[chosen[i]];
+    if (c) result[index] = shown(strip.id, c, strip.area === true);
+  });
+  // 最后明着数一遍：找到的这一份比 greedy 那一份多一条没摆的，或者一样多而多一条太远的（base 里就有没摆下的、站得远的才会这样：
+  // greedy 那一份会把它们重新摆一遍，找的时候不碰它们），就还用 greedy 那一份
+  const [lost, far] = tale(result);
+  const [lostBefore, farBefore] = tale(greedy);
+  return lost > lostBefore || (lost === lostBefore && far > farBefore) ? greedy : result;
 }
 
 function seen(anchor: Anchor, free: Rect): boolean {
@@ -406,6 +760,12 @@ function crosses([ax, ay, bx, by]: readonly [number, number, number, number], r:
     return true;
   };
   return clip(-dx, ax - r.x0) && clip(dx, r.x1 - ax) && clip(-dy, ay - r.y0) && clip(dy, r.y1 - ay) && enter < leave;
+}
+
+/** 两条引线交叉：各自的两头分在对方那条线的两边（只是碰着一头的不算）。 */
+function meets(a: Candidate['leader'], b: Candidate['leader']): boolean {
+  const side = (p: Candidate['leader'], x: number, y: number): number => (p[2] - p[0]) * (y - p[1]) - (p[3] - p[1]) * (x - p[0]);
+  return side(a, b[0], b[1]) * side(a, b[2], b[3]) < 0 && side(b, a[0], a[1]) * side(b, a[2], a[3]) < 0;
 }
 
 // ---------------------------------------------------------------- 定格图那一边：地面的四个角

@@ -7,14 +7,18 @@
 //   只有他脚下那个地名点自己的题签不许这样（它指的那一点在他占的那一块里面）：那一回不整个重摆，它留在原处；
 //   读者的手按着沙盘的时候，挪到绕着一圈找出来的位置上（号从 1000 起）的名字、站在这种位置上的有点的题签都留得住；
 //   同样的方块交给竖着的纸条的摆法：摆出来的同这两条路没有的时候一个数不差（数是照没有这两条路的程序摆出来抄下的）；
-//   给他旁边的名字一个号一个号试的时候，别的题签不跟着重新算；手还在动、留在原来号上的一条只算那一个位置——查的是算了几回，不是用了多久。
+//   给他旁边的名字一个号一个号试的时候，别的题签不跟着重新算；手还在动、留在原来号上的一条只算那一个位置——查的是算了几回，不是用了多久；
+//   平着的纸条的整个重摆是找出来的（slips.ts 的 searchSlips）：从没有他的那一份起，只挪非挪不可的几条——一小片挤着的地名，
+//   照先后从头挑会把一条甩到一百像素以外，找出来的一份里每一条都在自己那一点 70 像素以内，他脚下那一条紧挨着他；
+//   他和挪了的题签都没有碰着的名字留在原处；同样的东西摆两遍是同一份；照同一种算法比，不比从头挑的差（编出来的一批挤着的画面）；
+//   找的工夫有上限（数的是试了几步）；读者的手按着沙盘的时候不找；没有不许压的那一块的时候不找；竖着的纸条的摆法不找。
 // 真的沙盘上摆出来怎么样，照行迹一座一座查的在 tests/stage/piece-tables.test.ts。
 
 import { describe, expect, it } from 'vitest';
 import { placeStrips } from '../../src/stage/overlay';
 import type { StripInput, StripPlacement, StripPlacer } from '../../src/stage/overlay';
-import { PIECE_NAME, SLOTS, aroundPiece } from '../../src/stage/overlay/placeAround';
-import { AREA_REACH_PX, placeSlips, slipKit } from '../../src/stage/overlay/slips';
+import { LEADER_MAX_PX, NAME_LEADER_MAX_PX, PIECE_NAME, SLOTS, aroundPiece } from '../../src/stage/overlay/placeAround';
+import { AREA_REACH_PX, SEARCH_FAR_PX, SEARCH_NAME_FAR_PX, SEARCH_STEPS, placeSlips, searchSlips, slipKit } from '../../src/stage/overlay/slips';
 import type { StageInsets } from '../../src/stage/types';
 
 const BIG = { width: 800, height: 600 };
@@ -71,7 +75,10 @@ describe('平着的纸条：没有点的名字让开小像', () => {
     expect(place({ ...input, avoid: [{ x0: 700, y0: 500, x1: 720, y1: 540 }] }, resting)).toEqual([town, home]);
   });
 
-  it('没有点的名字没处让的那一回不整个重摆：旁边那条有点的题签还在原处（整个重摆的话，它会挪到名字腾出来的地方去）', () => {
+  // 2026-12-01 以前这一条的名字是“没有点的名字没处让的那一回不整个重摆：旁边那条有点的题签还在原处（整个重摆的话，它会挪到名字腾出来的地方去）”，
+  // 对照的那一句是直接叫平着的纸条的摆法、躲着他摆一遍。那时整个重摆是每一条照先后从头挑；现在是找出来的（它也不动这条镇的题签了），
+  // 所以“没有整个重摆”改成直接数：让开小像的那一个一回也没有叫平着的纸条的摆法去整个重摆。照先后从头挑会怎样，对照的那一句照旧查着
+  it('没有点的名字没处让的那一回不整个重摆：旁边那条有点的题签还在原处，平着的纸条的摆法一回也没有被叫去整个重摆（每一条都躲着他照先后从头挑的话，它会挪到名字腾出来的地方去）', () => {
     // 山脉的名字先摆（写在 400、300），镇在它左边（290、300）：镇想站的右边挨着山脉的名字，所以站在左边
     const crowded: StripInput = { strips: [slip('range', { area: true }), slip('town', { rank: 1 })], anchors: [at('range', 400, 300), at('town', 290, 300)], size: BIG, insets: NONE };
     const left = { id: 'town', x: 231, y: 300, hidden: false, leader: [290, 300, 276, 300], slot: 200 };
@@ -81,8 +88,19 @@ describe('平着的纸条：没有点的名字让开小像', () => {
     const [range, town2] = flat()({ ...crowded, avoid: [stand] });
     expect(range).toEqual({ id: 'range', x: 400, y: 300, hidden: true, leader: null, why: 'area' });
     expect(town2).toEqual(left);
-    // 对照：每一条都躲着他从头摆的话（整个重摆就是这样），名字不在了，镇会站到右边去
-    expect(placeSlips({ ...crowded, avoid: [stand] })[1]).toEqual({ id: 'town', x: 349, y: 300, hidden: false, leader: [290, 300, 304, 300], slot: 100 });
+    // 数一数：躲着他、手又没有在动的那一种叫法（就是整个重摆）一回也没有
+    let wholes = 0;
+    const counting: StripPlacer = (input, prev, opts) => {
+      if (input.avoid?.length && !opts?.moving) wholes++;
+      return placeSlips(input, prev, opts);
+    };
+    const around = aroundPiece() as (input: StripInput, prev: StripPlacement[] | undefined, opts: { moving?: boolean } | undefined, place: StripPlacer) => StripPlacement[];
+    expect(around({ ...crowded, avoid: [stand] }, undefined, undefined, counting)).toEqual([range, town2]);
+    expect(wholes).toBe(0);
+    // 对照：每一条都躲着他照先后从头挑的话（原来的整个重摆就是这样；读者的手按着沙盘、又还没有摆过的那一回现在也还是这样挑），名字不在了，镇会站到右边去
+    expect(placeSlips({ ...crowded, avoid: [stand] }, undefined, { moving: true })[1]).toEqual({ id: 'town', x: 349, y: 300, hidden: false, leader: [290, 300, 304, 300], slot: 100 });
+    // 现在的整个重摆（找出来的）也不动它：它没有碰着他，也没有哪一条挪了的题签要它腾地方
+    expect(placeSlips({ ...crowded, avoid: [stand] })).toEqual([range, town2]);
   });
 
   it('他旁边立出的名字压着的没有点的名字也让：一行里他站在 400，他的名字只能站在他右边，那里写着一片海的名字——海的名字挪到他的名字的右边去（还在它自己那一圈里），两个名字谁也不压着谁', () => {
@@ -245,6 +263,353 @@ describe('平着的纸条：读者的手按着沙盘的时候，绕着一圈找�
     const resting = place({ ...input, avoid: [all] });
     expect(resting).toEqual([{ ...ring, from: 100 / 101 }]);
     expect(place({ ...input, avoid: [all] }, resting, { moving: true })).toEqual(resting);
+  });
+});
+
+describe('平着的纸条：整个重摆是找出来的', () => {
+  /**
+   * 一小片挤着的地名（编的）：画面 900 × 700，留出来的一块是 270 到 620、108 到 460。他站在“home”那一点上（380、170），
+   * 占 370 到 390、138 到 178。“home”的题签本来在它那一点的上边，压着他；他上面只剩 26 像素，一条 28 高的纸条摆不进去。
+   */
+  const strips: Strip[] = [
+    slip('home', { w: 112, side: 'above' }),
+    slip('spa', { w: 130, rank: 1, side: 'above' }),
+    slip('court', { w: 98, rank: 2 }),
+    slip('field', { w: 94, rank: 3 }),
+    slip('minster', { w: 130, rank: 4 }),
+    slip('south', { w: 76, rank: 5, side: 'left' }),
+    slip('range', { w: 120, rank: 6, area: true }),
+    slip('sea', { w: 120, rank: 7, area: true }),
+  ];
+  const anchors = [at('home', 380, 170), at('spa', 458, 168), at('court', 430, 154), at('field', 304, 185), at('minster', 358, 197), at('south', 452, 334), at('range', 416, 242), at('sea', 520, 320)];
+  const scene: StripInput = { strips, anchors, size: { width: 900, height: 700 }, insets: { top: 108, right: 280, bottom: 240, left: 270 } };
+  const stand: Box = { x0: 370, y0: 138, x1: 390, y1: 178 };
+  const without: StripPlacement[] = [
+    { id: 'home', x: 380, y: 132, hidden: false, leader: [380, 170, 380, 146], slot: 10 },
+    { id: 'spa', x: 537, y: 168, hidden: false, leader: [458, 168, 472, 168], slot: 100 },
+    { id: 'court', x: 493, y: 133, hidden: false, leader: [430, 154, 444, 147], slot: 104 },
+    { id: 'field', x: 324, y: 223, hidden: false, leader: [304, 185, 304, 209], slot: 311 },
+    { id: 'minster', x: 447, y: 211, hidden: false, leader: [358, 197, 382, 197], slot: 111 },
+    { id: 'south', x: 400, y: 334, hidden: false, leader: [452, 334, 438, 334], slot: 200 },
+    { id: 'range', x: 421, y: 255, hidden: false, leader: null, slot: 1003 },
+    { id: 'sea', x: 520, y: 320, hidden: false, leader: null, slot: 0 },
+  ];
+  /** 找出来的一份：挪了三条（“home”“field”“minster”），别的同没有他的时候一个数不差。 */
+  const found: StripPlacement[] = [
+    { id: 'home', x: 471, y: 208, hidden: false, leader: [380, 170, 415, 194], slot: 1033 },
+    without[1],
+    without[2],
+    { id: 'field', x: 321, y: 157, hidden: false, leader: [304, 185, 304, 171], slot: 0 },
+    { id: 'minster', x: 339, y: 218, hidden: false, leader: [358, 197, 358, 204], slot: 203 },
+    without[5],
+    without[6],
+    without[7],
+  ];
+  /** 上面那一小片地名找一回试的步数。 */
+  const STEPS_USUAL = 444;
+  /** 每一条都躲着他照要紧的先后从头挑（原来的整个重摆）摆出来的一份：“court”被挤到了 105 像素以外。 */
+  const scratch: StripPlacement[] = [
+    { id: 'home', x: 472, y: 191, hidden: false, leader: [380, 170, 416, 177], slot: 123 },
+    { id: 'spa', x: 458, y: 130, hidden: false, leader: [458, 168, 458, 144], slot: 10 },
+    { id: 'court', x: 326, y: 258, hidden: false, leader: [430, 154, 375, 244], slot: 1102 },
+    { id: 'field', x: 321, y: 157, hidden: false, leader: [304, 185, 304, 171], slot: 0 },
+    { id: 'minster', x: 457, y: 238, hidden: false, leader: [358, 197, 392, 224], slot: 1033 },
+    without[5],
+    { id: 'range', x: 446, y: 272, hidden: false, leader: null, slot: 1034 },
+    without[7],
+  ];
+  const reach = (p: StripPlacement): number => (p.leader ? Math.hypot(p.leader[2] - p.leader[0], p.leader[3] - p.leader[1]) : 0);
+  /** 让开小像的那一个摆出来的：“home”的引线在他身上的那一截不画（横着 35 像素的一段里头 10 像素在他占的那一块里）。 */
+  const yielded = found.map((p) => (p.id === 'home' ? { ...p, from: 10 / 35 } : p));
+
+  it('认“太远”的两个数同让开小像的那一个里的是一样的（70 像素；他旁边立出的名字 40 像素）', () => {
+    expect(SEARCH_FAR_PX).toBe(LEADER_MAX_PX);
+    expect(SEARCH_NAME_FAR_PX).toBe(NAME_LEADER_MAX_PX);
+  });
+
+  it('没有小像的时候：八条都摆着，“home”的题签在它那一点的上边', () => {
+    expect(flat()(scene)).toEqual(without);
+    expect(overlap(boxOf(without[0], strips[0]), stand)).toBe(true);
+  });
+
+  it('他站在“home”上：照先后从头挑，会把“court”挤到 105 像素以外；找出来的一份里每一条有点的题签都摆着、都在自己那一点 45 像素以内，“home”的题签在他旁边（露在他外面的引线 30 像素），只挪了三条，没有两条引线交叉，没有一条压着他', () => {
+    // 对照：照先后从头挑的那一份（读者的手按着沙盘、又还没有摆过的那一回还是这样挑）
+    expect(placeSlips({ ...scene, avoid: [stand] }, undefined, { moving: true })).toEqual(scratch);
+    expect(reach(scratch[2])).toBeGreaterThan(100);
+    const placed = flat()({ ...scene, avoid: [stand] });
+    expect(placed).toEqual(yielded);
+    placed.forEach((p, i) => {
+      expect(p.hidden, p.id).toBe(false);
+      expect(reach(p), p.id).toBeLessThanOrEqual(45);
+      expect(overlap(boxOf(p, strips[i]), stand), p.id).toBe(false);
+    });
+    expect(reach(placed[0]) * (1 - (placed[0].from ?? 0))).toBeLessThan(31);
+    expect(placed.flatMap((p, i) => (p.x !== without[i].x || p.y !== without[i].y ? [p.id] : []))).toEqual(['home', 'field', 'minster']);
+    // 没有两条引线交叉（各自的两头分在对方的两边）
+    const turn = (l: number[], x: number, y: number): number => (l[2] - l[0]) * (y - l[1]) - (l[3] - l[1]) * (x - l[0]);
+    placed.forEach((p, i) => {
+      placed.forEach((q, j) => {
+        if (j <= i || !p.leader || !q.leader) return;
+        const cut = turn(p.leader, q.leader[0], q.leader[1]) * turn(p.leader, q.leader[2], q.leader[3]) < 0 && turn(q.leader, p.leader[0], p.leader[1]) * turn(q.leader, p.leader[2], p.leader[3]) < 0;
+        expect(cut, `${p.id} ${q.id}`).toBe(false);
+      });
+    });
+    // 没有点的名字（这一回哪一个也不用挪）还在它自己那一圈里，不压着哪一条
+    expect(Math.hypot(placed[6].x - 416, placed[6].y - 242)).toBeLessThanOrEqual(AREA_REACH_PX);
+    placed.forEach((p, i) => {
+      if (i !== 6) expect(overlap(boxOf(p, strips[i]), boxOf(placed[6], strips[6])), p.id).toBe(false);
+    });
+  });
+
+  it('先摆过没有他的一回、他才到的：一样；同样的东西再摆一遍、换一个新造的再摆一遍，都是同一份；直接叫平着的纸条的摆法——交没有他的那一份、不交——也是这一份；读者的手按着沙盘的时候每一条留在找出来的号上；他走开了，都回到原处', () => {
+    const place = flat();
+    const before = place(scene);
+    expect(before).toEqual(without);
+    const resting = place({ ...scene, avoid: [stand] }, before);
+    expect(resting).toEqual(yielded);
+    expect(place({ ...scene, avoid: [stand] }, resting)).toEqual(yielded);
+    expect(flat()({ ...scene, avoid: [stand] })).toEqual(yielded);
+    expect(placeSlips({ ...scene, avoid: [stand] }, without)).toEqual(found);
+    expect(placeSlips({ ...scene, avoid: [stand] })).toEqual(found);
+    expect(searchSlips({ ...scene, avoid: [stand] }, without)).toEqual(found);
+    expect(place({ ...scene, avoid: [stand] }, resting, { moving: true })).toEqual(yielded);
+    expect(place(scene, resting)).toEqual(without);
+  });
+
+  it('没有点的名字，他和挪了的题签都没有碰着的，留在原处——哪怕它写的那个位置空出来了（照先后从头挑的话它会换地方）', () => {
+    // 镇的题签在它那一点的右边，正压着一片沼地的名字写的位置：名字站在右下一圈里的位置上
+    const moor: StripInput = { strips: [slip('town'), slip('moor', { rank: 1, area: true })], anchors: [at('town', 300, 300), at('moor', 359, 300)], size: BIG, insets: NONE };
+    const base = [
+      { id: 'town', x: 359, y: 300, hidden: false, leader: [300, 300, 314, 300], slot: 100 },
+      { id: 'moor', x: 375, y: 339, hidden: false, leader: null, slot: 1035 },
+    ];
+    expect(placeSlips(moor)).toEqual(base);
+    // 他站在镇的题签上（330 到 350、272 到 318）：镇的题签挪到左边去；名字站的地方他碰不着，挪了的那一条也碰不着
+    const feet: Box = { x0: 330, y0: 272, x1: 350, y1: 318 };
+    expect(overlap(boxOf(base[1] as StripPlacement, moor.strips[1]), feet)).toBe(false);
+    const left = { id: 'town', x: 241, y: 300, hidden: false, leader: [300, 300, 286, 300], slot: 200 };
+    expect(placeSlips({ ...moor, avoid: [feet] }, base as StripPlacement[])).toEqual([left, base[1]]);
+    expect(placeSlips({ ...moor, avoid: [feet] })).toEqual([left, base[1]]);
+    // 对照：照先后从头挑，名字换到了它那一圈里先数到的另一个空位上
+    expect(placeSlips({ ...moor, avoid: [feet] }, undefined, { moving: true })).toEqual([left, { id: 'moor', x: 401, y: 300, hidden: false, leader: null, slot: 1032 }]);
+  });
+
+  /** 编一个挤着的画面：n 个镇围着画面中间随手撒开（一个小小的取数的办法，每回给同一个 seed 出同一批），两个没有点的名字，他站在头一个镇上。 */
+  const crowd = (seed: number, n: number, spread: number): StripInput => {
+    let s = seed;
+    const next = (): number => {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      return s / 2147483648;
+    };
+    const towns: Strip[] = [];
+    const points: StripInput['anchors'] = [];
+    for (let i = 0; i < n; i++) {
+      const x = Math.round(400 + (next() - 0.5) * spread * 2);
+      const y = Math.round(300 + (next() - 0.5) * spread);
+      towns.push(slip(`t${i}`, { w: 80 + Math.round(next() * 5) * 10, rank: i }));
+      points.push(at(`t${i}`, x, y));
+    }
+    for (let i = 0; i < 2; i++) {
+      towns.push(slip(`a${i}`, { w: 110, rank: n + i, area: true }));
+      points.push(at(`a${i}`, Math.round(400 + (next() - 0.5) * spread * 2), Math.round(300 + (next() - 0.5) * spread)));
+    }
+    const foot = points[0];
+    return { strips: towns, anchors: points, size: BIG, insets: NONE, avoid: [{ x0: foot.x - 10, y0: foot.y - 32, x1: foot.x + 10, y1: foot.y + 8 }] };
+  };
+  /** 明着数：一份摆好的里面，有点的题签没摆出来的几条、引线超过 70 像素的几条——不管没有他的时候它们怎样。 */
+  const tale = (input: StripInput, placed: StripPlacement[]): [number, number] => {
+    let lost = 0;
+    let far = 0;
+    placed.forEach((p, k) => {
+      if (input.strips[k].area) return;
+      if (p.hidden) lost++;
+      else if (reach(p) > LEADER_MAX_PX) far++;
+    });
+    return [lost, far];
+  };
+
+  it('照同一种算法比，找出来的不比照先后从头挑的差：编出来的六十个挤着的画面，没有一个里头没摆出来的有点的题签更多，一样多的时候没有一个里头太远的更多；有十几个画面是真的好了', { timeout: 30_000 }, () => {
+    let better = 0;
+    for (const [n, spread, seeds] of [
+      [9, 110, 40],
+      [12, 90, 20],
+    ]) {
+      for (let seed = 1; seed <= seeds; seed++) {
+        const input = crowd(seed, n, spread);
+        const base = placeSlips({ ...input, avoid: undefined });
+        const picked = placeSlips(input, undefined, { moving: true });
+        const tally: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+        const searched = searchSlips(input, base, tally);
+        expect(placeSlips(input, base)).toEqual(searched);
+        const [lostPicked, farPicked] = tale(input, picked);
+        const [lost, far] = tale(input, searched);
+        const where = `${n} 个镇、seed ${seed}`;
+        expect(lost, where).toBeLessThanOrEqual(lostPicked);
+        if (lost === lostPicked) expect(far, where).toBeLessThanOrEqual(farPicked);
+        if (lost < lostPicked || far < farPicked) better++;
+        // 它自己算的那两个数也是这样：找到了更好的才用找到的，不然就是从头挑的那一份
+        if (tally.found === undefined) expect(searched, where).toEqual(picked);
+        else expect(tally.found, where).toBeLessThan(tally.greedy as number);
+        // 找出来的一份里没有一条压着他，也没有两条压在一起
+        searched.forEach((p, k) => {
+          if (p.hidden) return;
+          expect(overlap(boxOf(p, input.strips[k]), (input.avoid as Box[])[0]), `${where} ${p.id}`).toBe(false);
+          searched.forEach((q, j) => {
+            if (j > k && !q.hidden) expect(overlap(boxOf(p, input.strips[k]), boxOf(q, input.strips[j])), `${where} ${p.id} ${q.id}`).toBe(false);
+          });
+        });
+      }
+    }
+    expect(better).toBeGreaterThan(12);
+  });
+
+  it('没有他的时候就有站得远的、没摆下的题签的画面：找的时候不碰它们，照先后从头挑会把它们重新摆一遍——明着数，找到的一份多一条没摆的、或者一样多而多一条太远的，用的就还是从头挑的那一份', () => {
+    // 头一个画面：没有他的时候有五条的引线超过 70 像素；从头挑的那一份里是四条。第二个：没有他的时候有一条没摆下；从头挑的那一份里都摆着
+    for (const [seed, n, spread, lostBase, farBase] of [
+      [1, 12, 90, 0, 5],
+      [22, 14, 70, 1, 5],
+    ]) {
+      const input = crowd(seed, n, spread);
+      const base = placeSlips({ ...input, avoid: undefined });
+      expect(tale(input, base), `seed ${seed}`).toEqual([lostBase, farBase]);
+      const picked = placeSlips(input, undefined, { moving: true });
+      const [lostPicked, farPicked] = tale(input, picked);
+      expect(lostPicked < lostBase || farPicked < farBase, `seed ${seed}`).toBe(true);
+      const tally: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+      // 照它自己的算法找到了一份更便宜的（只算他弄出来的），明着数却不如从头挑的：用从头挑的那一份
+      expect(searchSlips(input, base, tally), `seed ${seed}`).toEqual(picked);
+      expect(tally.found, `seed ${seed}`).toBeLessThan(tally.greedy as number);
+      expect(placeSlips(input, base), `seed ${seed}`).toEqual(picked);
+    }
+  });
+
+  it(`找的工夫有上限：一遍最多试 ${SEARCH_STEPS} 步，一共最多两遍——平常的画面用不到（上面那一小片地名 ${STEPS_USUAL} 步），挤得厉害的一个画面到了上限就停，用已经找到的那一份；头一遍一份也找不到的一个画面再找第二遍，两遍都到了上限也就停`, () => {
+    const usual: { steps: number; found?: number } = { steps: 0 };
+    searchSlips({ ...scene, avoid: [stand] }, without, usual);
+    expect(usual.steps).toBe(STEPS_USUAL);
+    expect(usual.steps).toBeLessThan(SEARCH_STEPS);
+    const hard = crowd(94, 12, 90);
+    const tally: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+    const placed = searchSlips(hard, undefined, tally);
+    // 到了上限：试的步数正好是一遍的上限（头一遍就找到了，不找第二遍）
+    expect(tally.steps).toBe(SEARCH_STEPS);
+    // 停下来的时候手里已经有一份比从头挑的好的
+    expect(tally.found).toBeLessThan(tally.greedy as number);
+    expect(placed.every((p, k) => hard.strips[k].area || !p.hidden)).toBe(true);
+    // 头一遍（只要没有一条不摆、没有一条太远的）到了上限一份也没找到：再找第二遍（只要比从头挑的好）。两遍都到了上限：正好两倍，不再找
+    const harder = crowd(15, 14, 70);
+    const twice: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+    const second = searchSlips(harder, undefined, twice);
+    expect(twice.steps).toBe(2 * SEARCH_STEPS);
+    expect(twice.found).toBeLessThan(twice.greedy as number);
+    // 第二遍找到的一份里有太远的（头一遍不要这样的），可是明着数比从头挑的好
+    const picked = placeSlips(harder, undefined, { moving: true });
+    expect(tale(harder, second)[0]).toBeLessThanOrEqual(tale(harder, picked)[0]);
+    expect(tale(harder, second)[1]).toBeLessThan(tale(harder, picked)[1]);
+    // 两遍都到了上限、一份也没找到的一个画面：正好两倍就停（没有第三遍），用的是从头挑的那一份
+    const hardest = crowd(10, 14, 70);
+    const none: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+    const kept = searchSlips(hardest, undefined, none);
+    expect(none.steps).toBe(2 * SEARCH_STEPS);
+    expect(none.found).toBeUndefined();
+    expect(kept).toEqual(placeSlips(hardest, undefined, { moving: true }));
+  });
+
+  it('一遍起头只要算下来便宜的一份（要得紧，走不通的路断得早）：起头就要得松的话两遍都到了上限也找不到的一个画面，这样头一遍里就找到了一份，明着数比从头挑的少一条太远的', () => {
+    const input = crowd(4, 12, 90);
+    const tally: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+    const placed = searchSlips(input, undefined, tally);
+    // 头一遍里找到的（不到两遍的步数），算下来不到 400
+    expect(tally.steps).toBe(SEARCH_STEPS);
+    expect(tally.found).toBeLessThan(400);
+    // 明着数比从头挑的那一份少一条太远的
+    const picked = placeSlips(input, undefined, { moving: true });
+    expect(tale(input, placed)[0]).toBe(tale(input, picked)[0]);
+    expect(tale(input, placed)[1]).toBeLessThan(tale(input, picked)[1]);
+  });
+
+  it('他旁边立出的名字在找的时候也认“太远”（从他占的那一块的边上量，超过 40 像素）：近处要挪开好几条别的题签才站得下的一个画面上，名字还是站在他近处，有点的题签一条不少', () => {
+    // 他站在头两个镇中间（哪一条题签指的点上都不是），他的名字排在最前头（rank 小于 0），指着他脚下
+    const made = crowd(8, 12, 90);
+    const [a, b] = made.anchors;
+    const foot = { x: Math.round((a.x + b.x) / 2), y: Math.round((a.y + b.y) / 2) };
+    const box: Box = { x0: foot.x - 10, y0: foot.y - 32, x1: foot.x + 10, y1: foot.y + 8 };
+    const base = placeSlips({ ...made, avoid: undefined });
+    const input: StripInput = { ...made, strips: [...made.strips, slip(PIECE_NAME, { w: 100, rank: -1 })], anchors: [...made.anchors, at(PIECE_NAME, foot.x, foot.y)], avoid: [box] };
+    const placed = searchSlips(input, base);
+    const name = placed[placed.length - 1];
+    expect(name.hidden).toBe(false);
+    // 引线露在他占的那一块外面的一截
+    const [ax, ay, bx, by] = name.leader as [number, number, number, number];
+    const tx = bx === ax ? 1 : ((bx > ax ? box.x1 : box.x0) - ax) / (bx - ax);
+    const ty = by === ay ? 1 : ((by > ay ? box.y1 : box.y0) - ay) / (by - ay);
+    const outside = reach(name) * (1 - Math.min(1, tx, ty));
+    expect(outside).toBeLessThanOrEqual(NAME_LEADER_MAX_PX);
+    // 为了它挪开了别的题签（不认“太远”的话它会站到 46 像素以外去，只挪三条）
+    expect(placed.slice(0, -1).filter((p, k) => !p.hidden && (p.x !== base[k].x || p.y !== base[k].y)).length).toBeGreaterThan(3);
+    placed.slice(0, -1).forEach((p, k) => {
+      if (!made.strips[k].area && !base[k].hidden) expect(p.hidden, p.id).toBe(false);
+    });
+  });
+
+  it('参加找的题签最多三十条（一条一位地记）：三十条的画面照样找，三十一条的不找——照先后从头挑，同原来一样', () => {
+    /** n 个镇排成一格一格的（一行六个，隔得开，没有他的时候个个摆得下），他站在头一个镇上，连它右边的题签一起压着。 */
+    const grid = (n: number): StripInput => {
+      const towns = Array.from({ length: n }, (_, i) => slip(`g${i}`, { w: 80, rank: i }));
+      const points = towns.map((town, i) => at(town.id, 90 + (i % 6) * 125, 60 + Math.floor(i / 6) * 80));
+      return { strips: towns, anchors: points, size: BIG, insets: NONE, avoid: [{ x0: 80, y0: 28, x1: 130, y1: 68 }] };
+    };
+    for (const [n, searched] of [
+      [30, true],
+      [31, false],
+    ] as const) {
+      const input = grid(n);
+      const base = placeSlips({ ...input, avoid: undefined });
+      expect(base.every((p) => !p.hidden), `${n}`).toBe(true);
+      const tally: { steps: number; found?: number; greedy?: number } = { steps: 0 };
+      const placed = searchSlips(input, base, tally);
+      // 找过的一回会把从头挑的那一份算多少记下来；不找的一回什么也不记
+      expect(tally.greedy !== undefined, `${n}`).toBe(searched);
+      if (!searched) expect(placed).toEqual(placeSlips(input, undefined, { moving: true }));
+      // 找过的一回里只挪了他压着的那一条
+      else expect(placed.flatMap((p, i) => (p.x !== base[i].x || p.y !== base[i].y ? [p.id] : []))).toEqual(['g0']);
+    }
+  });
+
+  it('找是从让开小像的那一个交来的那一份（没有他的时候摆的、带着上一回的号的）起的，不是自己从头另摆一份：上一回站在另一个号上的一条，他来了以后还在那个号上', () => {
+    // 上一回“south”站在它左边偏下一格的号上（201）：没有他的那一份里它留在这个号上（转动沙盘时能不换就不换）
+    const last = without.map((p) => (p.id === 'south' ? { ...p, slot: 201 } : p));
+    const place = flat();
+    const placed = place({ ...scene, avoid: [stand] }, last);
+    const south = placed[5];
+    expect(south.slot).toBe(201);
+    expect([south.x, south.y]).not.toEqual([without[5].x, without[5].y]);
+    // 别的各条同没有上一回的时候找出来的一样
+    expect(placed.map((p, i) => (i === 5 ? yielded[5] : p))).toEqual(yielded);
+    // 对照：没有上一回，它在平常的号上
+    expect(flat()({ ...scene, avoid: [stand] })[5].slot).toBe(200);
+  });
+
+  it('读者的手按着沙盘、又还没有摆过的那一回不找（照先后从头挑，同原来一样）；没有不许压的那一块的时候不找（不许压的是空的一批也一样），摆出来的同没有这一条路的时候一个数不差', () => {
+    expect(placeSlips({ ...scene, avoid: [stand] }, undefined, { moving: true })).toEqual(scratch);
+    expect(placeSlips(scene)).toEqual(without);
+    expect(placeSlips({ ...scene, avoid: [] })).toEqual(without);
+    expect(placeSlips({ ...scene, avoid: [] }, scratch)).toEqual(placeSlips(scene, scratch));
+  });
+
+  it('同样的方块交给竖着的纸条的摆法：不找——没处让的“home”留在原处（引线整条落在他身上，不画），别的一条不动，同原来一个数不差（数是照没有这一条路的程序摆出来抄下的）', () => {
+    const uprightWithout = [
+      { id: 'home', x: 380, y: 130, hidden: false, leader: [380, 170, 380, 144], slot: 0 },
+      { id: 'spa', x: 525, y: 128, hidden: false, leader: [458, 168, 460, 142], slot: 1 },
+      { id: 'court', x: 523, y: 163, hidden: false, leader: [430, 154, 474, 154], slot: 111 },
+      { id: 'field', x: 419, y: 194, hidden: false, leader: [304, 185, 372, 185], slot: 121 },
+      { id: 'minster', x: 358, y: 279, hidden: false, leader: [358, 197, 358, 265], slot: 320 },
+      { id: 'south', x: 388, y: 334, hidden: false, leader: [452, 334, 426, 334], slot: 200 },
+      { id: 'range', x: 502, y: 242, hidden: false, leader: [416, 242, 442, 242], slot: 100 },
+      { id: 'sea', x: 520, y: 280, hidden: false, leader: [520, 320, 520, 294], slot: 0 },
+    ];
+    expect(upright()(scene)).toEqual(uprightWithout);
+    expect(upright()({ ...scene, avoid: [stand] })).toEqual([{ ...uprightWithout[0], from: 1 }, ...uprightWithout.slice(1)]);
   });
 });
 

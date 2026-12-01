@@ -3,7 +3,8 @@
 // “工具另写两样”）；照沙盘一座一座查小像的测试（tests/stage/piece-tables.test.ts）。只在 Node 里跑，src/ 里的程序不要用。
 //
 // 用的都是沙盘程序自己的东西，和 tests/stage/piece.test.ts 查头一位人物的小像用的是同一套：
-//   镜头    src/stage/three/rig.ts 的 placeCamera（页面上的沙盘摆每一节用的就是它），照每一种栏的大小和四边留的空摆；
+//   镜头    src/stage/three/rig.ts 的 placeCamera（页面上的沙盘摆每一节用的就是它），照每一种栏里沙盘程序拿到的画面的大小（见下面的 BarPane）
+//           和四边留的空摆；
 //   地面    照场景和地形文件算出来的那一份（tests/stage/support/realScenes.ts 的 realRouteScene）；
 //   站在哪  src/stage/pieceWhere.ts（平面上的位置），脚下多高同 src/stage/three/routeLevel.ts 的 pieceFoot 一个算法；
 //   栏      带着时间轴的十一种（tests/stage/support/standardPanes.ts：人物页的四种、首页宽屏上的两种、别的竖着拿的平板五种）。
@@ -19,7 +20,8 @@ import type { TableStyle } from '../../src/stage/three/internal';
 import { centreShift, equivalentDistance, groundCorners, placeCamera, project, screenAnchors } from '../../src/stage/three/rig';
 import type { PiecePlace, StageInsets } from '../../src/stage/types';
 import { realRouteScene, realSceneKeys } from '../stage/support/realScenes';
-import { NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES } from '../stage/support/standardPanes';
+import { NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, engineSize } from '../stage/support/standardPanes';
+import type { StandardPane } from '../stage/support/standardPanes';
 import { styleFor } from '../stage/support/styles';
 
 /** 行迹的工具照镜头和地面算 wide、playIn 的时候要问的那一件事。 */
@@ -31,14 +33,21 @@ export interface BarViews {
   holds(stop: string, where: PiecePlace): boolean;
 }
 
-/** 一种栏：多大，四边各留多少。 */
+/**
+ * 一种栏。size 是沙盘程序拿到的画面多大：放画面的那一块里面，比栏少栏自己的那一条一像素的边线（左右排的版面少在宽上，沙盘在上的版面少在高上；
+ * tests/stage/support/standardPanes.ts 的 engineSize，tests/e2e/pane-boxes.spec.ts 到页面上量着）——页面上摆镜头、算题签指的点、摆题签拿到的
+ * 都是它，这里也都照它算（2026-12-01 起；这以前用的是栏自己的大小：940 × 900 的栏上差一像素宽，768 × 669 的栏上差一像素高，
+ * 挤的画面上有的题签就站到了另一个位置上——在仓库外面拿页面真的交给摆法的东西对过）。四边留的空不变（从栏的上边、下边量的）。
+ * paneWidth 是栏自己多宽（连边线）：题签用大的还是小的看它（页面量的是 offsetWidth）。
+ */
 export interface BarPane {
   name: string;
   size: { width: number; height: number };
   insets: StageInsets;
+  paneWidth: number;
 }
 
-const plain = ({ name, size, insets }: BarPane): BarPane => ({ name, size, insets });
+const plain = (pane: StandardPane): BarPane => ({ name: pane.name, size: engineSize(pane), insets: pane.insets, paneWidth: pane.size.width });
 
 /** 带着时间轴的十一种栏：人物页的四种，首页宽屏上的两种，别的竖着拿的平板五种（小像只在这些栏上有）。 */
 export const BAR_PANES: readonly BarPane[] = [...ROUTE_PANES.map(plain), ...ROUTE_HOME_PANES.slice(0, 2).map(plain), ...ROUTE_UPRIGHT_PANES.map(plain)];
@@ -49,7 +58,7 @@ export const BAR_PANES: readonly BarPane[] = [...ROUTE_PANES.map(plain), ...ROUT
  */
 export function underNotice(pane: BarPane): { pane: BarPane; row: number } {
   const row = ROUTE_NOTICE_ROW_TOP[pane.name] ?? ROUTE_NOTICE_ROW_TOP[ROUTE_PANES[pane.size.width > pane.size.height ? 0 : 2].name];
-  return { pane: { name: `${pane.name}，上面多一行话`, size: pane.size, insets: { ...pane.insets, top: row + NOTICE_HEAD_PX } }, row };
+  return { pane: { name: `${pane.name}，上面多一行话`, size: pane.size, insets: { ...pane.insets, top: row + NOTICE_HEAD_PX }, paneWidth: pane.paneWidth }, row };
 }
 
 /** 折算过的远近是 1 米时，沙盘里的 1 米合多少像素（src/stage/three/piece.ts 里的那个数）。 */

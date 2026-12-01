@@ -11,6 +11,11 @@
 //   三、只有一种时候整个重摆（每一条都重新挑，都躲着他，就是直接叫 placeStrips）：碰着他的一条让开以后，引线比 LEADER_MAX_PX 还长——
 //       近处的位置都被没动的那几条占着，它只好站到别的镇旁边去（竖着拿的平板上他在汴京的时候，“汴京”站到了一百像素以外）。
 //       那一回宁可多挪几条，也不让一个名字离它的点那么远。
+//   交进来的是另一种题签（平着的纸条，./slips.ts）的摆法的时候另有两条；竖着的纸条（placeStrips）不走，摆出来同原来一个数不差：
+//     没有点的名字（一座山脉、一片海的名字：摆出来没有引线）压着他占的那一块的，也算碰着他，同别的一样另找位置——它只在自己那一圈里找
+//     （最远 48 像素，平着的纸条的摆法自己的规矩）；那一圈里没有空位，他停在这里的时候就不摆它（缘故是 area，题签层什么也不画），他走开了它回到原处。
+//     有点的一条碰着他、别的都不动的时候它又找不到位置的：也整个重摆（同第三步）。整个重摆还摆不下的那一条这一回不摆（缘故是 room，留一个空心的圈）。
+//     只有他脚下那个地名点自己的题签不许这样：整个重摆要是把指着他占的那一块里面一点的一条摆丢了，这一回就不整个重摆（同第二步，它留在原处）。
 //
 // 他站在线上、沙盘平时没有立名字的一处的时候，这一层的最后多一条题签（id 是 PIECE_NAME）：那一处的名字，指着他脚下。
 // 它不参加上面的两步（别的题签摆出来同没有它的时候一个数不差），最后才摆：别的都留在原处，它在剩下的地方里照摆的规矩挑一个，
@@ -100,6 +105,8 @@ export function aroundPiece(): YieldingPlacer {
   let without: StripPlacement[] | undefined;
   const around = (input: StripInput, prev?: StripPlacement[], opts?: { moving?: boolean }, place: StripPlacer = placeStrips): StripPlacement[] => {
     const boxes = input.avoid ?? [];
+    /** 交进来的是另一种题签（平着的纸条）的摆法：下面有两处照它的规矩办。不交（竖着的纸条，placeStrips）的时候，每一步同原来一个数不差。 */
+    const flat = place !== placeStrips;
     /** 引线落在他身上的那一截不画。 */
     const trim = (p: StripPlacement): StripPlacement => {
       const from = p.leader ? Math.max(0, ...boxes.map((box) => leavesAt(p.leader as Line, box))) : 0;
@@ -118,19 +125,22 @@ export function aroundPiece(): YieldingPlacer {
     const kept = (id: string): StripPlacement[] => (opts?.moving ? (prev ?? []).filter((p) => p.id === id) : []);
     /** 第二步：只挪碰着这几块（avoid）的那几条。far 是挪开的里面有一条的引线太长了（比 max 长）；stuck 是有一条找不到位置、留在了原处。 */
     const aside = (avoid: Box[], max = LEADER_MAX_PX): { out: StripPlacement[]; far: boolean; stuck: boolean } => {
-      const hit = base.map((p, i) => !!p.leader && avoid.some((box) => touches(p.x, p.y, strips[i].w, strips[i].h, p.leader as Line, box)));
+      // 平着的纸条里，没有点的名字摆出来是没有引线的一条：压着这几块的也算碰着（它的“引线”当作正中的那一点，只看压没压住）
+      const hit = base.map((p, i) => (flat ? !p.hidden : !!p.leader) && avoid.some((box) => touches(p.x, p.y, strips[i].w, strips[i].h, p.leader ?? [p.x, p.y, p.x, p.y], box)));
       const first = strips.map((strip, i) => (hit[i] ? strip : { ...strip, rank: strip.rank - FIRST }));
       const again = hit.includes(true) ? place({ ...input, strips: first, avoid }, base.flatMap((p, i) => (hit[i] ? kept(p.id) : [p])), { moving: true }) : base;
-      // 找不到位置的留在原处
-      const out = again.map((p, i) => (hit[i] && p.hidden ? base[i] : p));
-      return { out, far: out.some((p, i) => hit[i] && reach(p) > max), stuck: again.some((p, i) => hit[i] && p.hidden) };
+      // 找不到位置的留在原处。没有点的名字在它自己那一圈里找不到位置的（缘故是 area，只有平着的纸条的摆法给）不留：他停在这里的时候不画它
+      const lost = (p: StripPlacement, i: number): boolean => hit[i] && p.hidden && p.why !== 'area';
+      const out = again.map((p, i) => (lost(p, i) ? base[i] : p));
+      return { out, far: out.some((p, i) => hit[i] && reach(p) > max), stuck: again.some(lost) };
     };
     /** 他自己的名字摆出来了，引线（从他占的那一块的边上量；p 是 trim 过的）也不太长。 */
     const near = (p: StripPlacement): boolean => !p.hidden && reach(p) * (1 - (p.from ?? 0)) <= NAME_LEADER_MAX_PX;
     /** 整个重摆的时候用的那一批：他自己的名字排在最前头（它要紧挨着他），别的再躲开他和它。 */
     const lead = self ? { ...input, strips: [...strips, { ...self, rank: -1 }] } : input;
-    const { out, far: beyond } = aside(boxes);
-    let far = beyond;
+    const { out, far: beyond, stuck } = aside(boxes);
+    // 平着的纸条：有点的一条没处让（别的都不动的时候它找不到位置），同让得太远一样，整个重摆
+    let far = beyond || (flat && stuck);
     if (self && !far) {
       const [w, h] = [self.w / 2, self.h / 2];
       /** 他的名字摆在 p：占的那一块离别的题签指的一点比离他还近。 */
@@ -154,12 +164,17 @@ export function aroundPiece(): YieldingPlacer {
       const after = place(rest, [...out, ...kept(PIECE_NAME)], { moving: true });
       const mine = trim(after[strips.length]);
       /**
+       * 让它先挑的那一回它排在最前头：站不站得上一个号，只看它自己和各条题签指的那一点，同别的题签摆在哪无关。所以试的时候别的都不摆
+       *（记成“上一回摆不下”：手还在动的规矩不给这样的一条挑位置）——试出来的它，同别的也跟着摆一遍的时候一个数不差，少摆四百遍。
+       */
+      const idle: StripPlacement[] = strips.map((strip) => ({ id: strip.id, x: 0, y: 0, hidden: true, leader: null, why: 'room' }));
+      /**
        * 照先后一个号一个号地试：它站得上去、离他近、不挨着别的地名点，摆出来的一份又算数的，头一个就是。
        * 平常别的题签都留在原处；first：让它先挑，别的照 beside 让开。
        */
       const seek = (first?: boolean): StripPlacement[] | false | undefined => {
         for (const slot of SLOTS) {
-          const q = trim(place(first ? lead : rest, [...(first ? [] : out), { ...mine, slot }], { moving: true })[strips.length]);
+          const q = trim(place(first ? lead : rest, [...(first ? idle : out), { ...mine, slot }], { moving: true })[strips.length]);
           const all = near(q) && !shy(q) && (first ? beside(q) : [...out.map(trim), q]);
           if (all) return all;
         }
@@ -176,7 +191,12 @@ export function aroundPiece(): YieldingPlacer {
       far = true;
     }
     // 整个重摆：每一条都躲着他重新挑
-    return (far ? place(lead, opts?.moving ? prev : undefined, opts) : out).map(trim);
+    const whole = far ? place(lead, opts?.moving ? prev : undefined, opts) : out;
+    // 平着的纸条：他脚下那个地名点自己的题签不许因为整个重摆不摆。摆不下的一条记着它指的那一点（x、y）：那一点在他占的那一块里面、
+    // 没有他的时候又摆得出来的，就是它——这一回不整个重摆，只挪碰着他的那几条（它没处让，留在原处）。
+    // 他旁边另立了名字的时候，他不在这一节哪一条题签指的点上，不用看
+    const under = (p: StripPlacement, i: number): boolean => p.hidden && p.why === 'room' && !base[i].hidden && boxes.some((box) => p.x > box.x0 && p.x < box.x1 && p.y > box.y0 && p.y < box.y1);
+    return (flat && !self && whole.some(under) ? out : whole).map(trim);
   };
   return Object.assign(around, { yields: true as const });
 }

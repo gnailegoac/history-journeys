@@ -162,7 +162,11 @@ function arrange(input: StripInput, prev: StripPlacement[] | undefined, moving: 
       result[index] = { id: strip.id, x: anchor?.x ?? 0, y: anchor?.y ?? 0, hidden: true, leader: null, why: 'unseen', ...kept };
       continue;
     }
-    const all = area ? areaCandidates(strip, anchor, free, was?.slot, avoid, inside) : candidates(strip, anchor, free, gap, was?.slot, avoid, inside);
+    // 手还在动的时候，摆过的一条只问它原来那个号上的位置（别的号一个也不算：算了也不用）；上一回摆不下的这一回不给它挑，一个也不算（-1 不是哪一个号）。
+    // 没摆过的、手没有在动的，照常把每一个候选的位置都算出来。让开小像的那一个（./placeAround.ts）给他旁边的名字一个号一个号地试的时候，
+    // 每试一个号就照“手还在动”摆一遍：这样每一遍只算各条原来的那一个位置
+    const only = moving ? (was?.slot ?? (was?.why === 'room' || was?.why === 'area' ? -1 : undefined)) : undefined;
+    const all = area ? areaCandidates(strip, anchor, free, was?.slot, avoid, inside, only) : candidates(strip, anchor, free, gap, was?.slot, avoid, inside, only);
 
     let pick: Candidate | undefined;
     if (moving && was?.slot !== undefined) {
@@ -242,8 +246,8 @@ function pushInside(x: number, y: number, halfW: number, halfH: number, inside: 
   return null;
 }
 
-/** 一条有点的纸条的候选位置，从便宜到贵。 */
-function candidates(strip: Strip, anchor: Anchor, free: Rect, gap: number, stay: number | undefined, avoid: readonly Rect[], inside: Inside): Candidate[] {
+/** 一条有点的纸条的候选位置，从便宜到贵。给了 only：只算这一个号上的位置（别的号一个也不算；摆出来的那一个同都算的时候一个数不差）。 */
+function candidates(strip: Strip, anchor: Anchor, free: Rect, gap: number, stay: number | undefined, avoid: readonly Rect[], inside: Inside, only?: number): Candidate[] {
   const halfW = strip.w / 2;
   const halfH = strip.h / 2;
   const loX = Math.ceil(free.x0 + halfW);
@@ -258,6 +262,7 @@ function candidates(strip: Strip, anchor: Anchor, free: Rect, gap: number, stay:
   // 远处的题签站在沙盘边上、朝着外面：不查地面的边
   const within = out ? null : inside;
   const found: Candidate[] = [];
+  const wanted = (slot: number): boolean => only === undefined || slot === only;
   const add = (slot: number, cost: number, wantX: number, wantY: number): void => {
     const back = pushInside(wantX, wantY, halfW, halfH, within);
     if (!back) return;
@@ -285,11 +290,13 @@ function candidates(strip: Strip, anchor: Anchor, free: Rect, gap: number, stay:
     const lean = !out && strip.lean && side === strip.side ? SIDE_VEC[strip.lean][upright ? 0 : 1] : 0;
     GAPS.forEach((times, gapIndex) => {
       slides.forEach((slide, slideIndex) => {
+        const slot = SIDE_CODE[side] * 100 + gapIndex * 10 + slideIndex;
+        if (!wanted(slot)) return;
         const wantX = anchor.x + vx * (gap * times + halfW) + (upright ? slide * step : 0);
         const wantY = anchor.y + vy * (gap * times + halfH) + (upright ? 0 : slide * step);
         const pushed = Math.hypot(clamp(wantX, free.x0 + halfW, free.x1 - halfW) - wantX, clamp(wantY, free.y0 + halfH, free.y1 - halfH) - wantY);
         add(
-          SIDE_CODE[side] * 100 + gapIndex * 10 + slideIndex,
+          slot,
           sideIndex * COST_SIDE + gapIndex * COST_GAP + (lean ? Math.abs(slide - lean) * 2 : slideIndex) * COST_SLIDE + pushed * COST_PUSHED,
           clamp(Math.round(wantX), loX, hiX),
           clamp(Math.round(wantY), loY, hiY),
@@ -304,11 +311,13 @@ function candidates(strip: Strip, anchor: Anchor, free: Rect, gap: number, stay:
   for (let ring = 0; first + ring * RING_STEP <= reach + Math.max(halfW, halfH); ring++) {
     const radius = first + ring * RING_STEP;
     for (let k = 0; k < RING_DIRECTIONS; k++) {
+      const slot = RING_SLOT + ring * RING_DIRECTIONS + k;
+      if (!wanted(slot)) continue;
       const angle = (k / RING_DIRECTIONS) * Math.PI * 2;
       const dx = Math.cos(angle);
       const dy = Math.sin(angle);
       if (out && dx * out[0] + dy * out[1] < 0) continue;
-      add(RING_SLOT + ring * RING_DIRECTIONS + k, RING_COST + radius * RING_COST_PER_PX, Math.round(anchor.x + dx * radius), Math.round(anchor.y + dy * radius));
+      add(slot, RING_COST + radius * RING_COST_PER_PX, Math.round(anchor.x + dx * radius), Math.round(anchor.y + dy * radius));
     }
   }
 
@@ -318,23 +327,27 @@ function candidates(strip: Strip, anchor: Anchor, free: Rect, gap: number, stay:
 /**
  * 一个没有点的名字的候选位置：头一个是正中摆在写的那个位置上（0 号），然后绕着它一圈一圈往外，一圈远 RING_STEP，最远 AREA_REACH_PX。
  * 出了地面的边、出了留出来的那一块、压着不许压的那几块的不要（不往回推：推过的位置离写的地方就说不准多远了）。
+ * 给了 only：只算这一个号上的位置（同 candidates）。
  */
-function areaCandidates(strip: Strip, anchor: Anchor, free: Rect, stay: number | undefined, avoid: readonly Rect[], inside: Inside): Candidate[] {
+function areaCandidates(strip: Strip, anchor: Anchor, free: Rect, stay: number | undefined, avoid: readonly Rect[], inside: Inside, only?: number): Candidate[] {
   const halfW = strip.w / 2;
   const halfH = strip.h / 2;
   const found: Candidate[] = [];
+  const wanted = (slot: number): boolean => only === undefined || slot === only;
   const add = (slot: number, cost: number, x: number, y: number): void => {
     const rect: Rect = { x0: x - halfW, y0: y - halfH, x1: x + halfW, y1: y + halfH };
     if (rect.x0 < free.x0 || rect.x1 > free.x1 || rect.y0 < free.y0 || rect.y1 > free.y1) return;
     if (!fits(rect, inside) || avoid.some((box) => overlaps(rect, box))) return;
     found.push({ slot, cost: cost - (slot === stay ? STAY_BONUS : 0), x, y, rect, leader: [x, y, x, y] });
   };
-  add(0, 0, Math.round(anchor.x), Math.round(anchor.y));
+  if (wanted(0)) add(0, 0, Math.round(anchor.x), Math.round(anchor.y));
   for (let ring = 0; (ring + 1) * RING_STEP <= AREA_REACH_PX; ring++) {
     const radius = (ring + 1) * RING_STEP;
     for (let k = 0; k < RING_DIRECTIONS; k++) {
+      const slot = RING_SLOT + ring * RING_DIRECTIONS + k;
+      if (!wanted(slot)) continue;
       const angle = (k / RING_DIRECTIONS) * Math.PI * 2;
-      add(RING_SLOT + ring * RING_DIRECTIONS + k, RING_COST + radius * RING_COST_PER_PX, Math.round(anchor.x + Math.cos(angle) * radius), Math.round(anchor.y + Math.sin(angle) * radius));
+      add(slot, RING_COST + radius * RING_COST_PER_PX, Math.round(anchor.x + Math.cos(angle) * radius), Math.round(anchor.y + Math.sin(angle) * radius));
     }
   }
   return found.sort((a, b) => a.cost - b.cost);

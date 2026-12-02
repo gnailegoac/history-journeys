@@ -7,6 +7,7 @@
 
 import type { ItineraryBar } from '../domain/itinerary';
 import { stretchIndexAt } from './barWhere';
+import { BAR_GREGORIAN_TEXT } from './barGregorianText';
 import { BAR_TEXT } from './barText';
 
 /** 栏里面够这么宽（像素）：第一行大一号，首页上带着人物的名字，“进第几站”写全。 */
@@ -64,7 +65,7 @@ export interface BarWords {
    * 那些天不写月份，照平常写——熙宁九年（1076）。
    */
   year: string;
-  /** 虚岁四十七。公历的行迹是周岁：57岁；过第一个生日以前是空的（第一行不写岁数）。 */
+  /** 虚岁四十七。公历的行迹是周岁：57岁；过第一个生日以前是“不满1岁”。 */
   age: string;
   /** 在哪（行迹里手写的；最前、最后两个位置是 first、last 的）。 */
   label: string;
@@ -85,9 +86,9 @@ export function wordsAt(bar: ItineraryBar, day: number, pictures = false): BarWo
   const here = bar.stretches[stretchIndexAt(bar, at)];
   const stretch = at <= 0 ? bar.first : at >= lastDay ? bar.last : here;
   if (bar.dating === 'gregorian') {
-    // 公历的行迹：年份只写一次，没有括号；岁数是周岁（years 那一行的第四个数），过第一个生日以前不写岁数
+    // 公历的行迹：年份只写一次，没有括号；岁数是周岁（years 那一行的第四个数），过第一个生日以前写“不满1岁”
     const yearSays = BAR_TEXT.year(year);
-    const fullAge = age > 0 ? BAR_TEXT.fullAge(age) : '';
+    const fullAge = age > 0 ? BAR_TEXT.fullAge(age) : `${BAR_GREGORIAN_TEXT.under}${BAR_TEXT.fullAge(1)}`;
     const sentence = at <= 0 && pictures ? `${stretch.says}${BAR_TEXT.noFigure}` : stretch.says;
     return { year: yearSays, age: fullAge, label: stretch.label, says: sentence, spoken: `${yearSays}，${fullAge ? `${fullAge}，` : ''}${stretch.label}。${sentence}。` };
   }

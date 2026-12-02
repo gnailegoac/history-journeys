@@ -21,7 +21,7 @@ jobs:
   check:
     name: 类型检查、内容校验、单元测试、构建
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - name: 取出代码
         uses: actions/checkout@v6
@@ -41,7 +41,7 @@ jobs:
   e2e:
     name: 浏览器端到端测试
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: 取出代码
         uses: actions/checkout@v6

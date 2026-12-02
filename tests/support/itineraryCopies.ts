@@ -265,6 +265,8 @@ const OUTCOME: Record<PassageFinding['found'], CopyFinding['outcome']> = { whole
 
 /**
  * 一份公历行迹的每一个日子（链上的日子只查一回：头一段的 start，各段的 end；路上各处的；每一条 also 另算一条）在抄本里核对出来的结果。
+ * 头一段以后各段的 start 这里不读：它同上一段的 end 要一字不差，是规则 22 查的（npm run validate）——只在一段的 start 上改错了的原话，
+ * 这个工具看不出来，验收看得出来；两样都跑过才算核对过。
  * index 是“抄本 id → 文件”的索引（可以不给）；saved 是各个文件什么时候存下来的（可以不给：同名的几份里用晚存的那一份）。
  */
 export function checkCopies(itinerary: Pick<Itinerary, 'stretches' | 'copies'>, pages: SavedPages, index: Readonly<Record<string, string>> = {}, saved: SavedTimes = {}): CopyFinding[] {

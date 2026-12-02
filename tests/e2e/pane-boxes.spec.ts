@@ -23,7 +23,14 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { BAR_BAND_PX, NOTICE_HEAD_PX, NOTICE_ROW_TOP, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, STANDARD_PANES, UPRIGHT_PANES, engineSize } from '../stage/support/standardPanes';
 import type { StandardPane } from '../stage/support/standardPanes';
-import { fakeUrl, firstUnwrittenStopWithoutScene, firstWrittenStopWithoutScene, openFigureWithTable, routeFiguresWithoutItinerary, stagePane, stopsWithScenes } from './helpers';
+import { fakeUrl, firstUnwrittenStopWithoutScene, firstWrittenStopWithoutScene, itineraryHider, openFigureWithTable, routeFigures, stagePane, stopsWithScenes } from './helpers';
+
+/**
+ * “没有行迹的人物的人物页”量的是谁：content/ 里有全程沙盘的每一位。文件夹里真的没有行迹的照原样量；有行迹的，把他的行迹从页面取到的
+ * 内容的清单里藏起来（./helpers.ts 的 itineraryHider）——页面是照清单认有没有行迹的，这样打开的就是“页面不知道他有行迹”的人物页，
+ * 沙盘和页面都是真的。2026-12-01 起 content/ 里有全程沙盘的人物都有行迹，这几条靠这个办法还有页面可量。
+ */
+const BARE = routeFigures().map(({ figureId, hasItinerary }) => ({ figureId, hidden: hasItinerary, called: hasItinerary ? `页面不知道有行迹的人物（${figureId}：内容的清单里把他的行迹藏起来）` : `没有行迹的人物（${figureId}）` }));
 
 /** 页面上量到的：沙盘栏的宽、高（整数），不取整的原数，替身记下来的“上 右 下 左”，时间轴那一条多高（没有这一条是 0）。 */
 interface Measured {
@@ -287,8 +294,9 @@ test('人物页上时间轴那一条里有没有东西（地址里写不写 ?bar
 
 // 沙盘程序拿到的画面比沙盘栏少栏自己的一条边线（它量的是放画面的那一块里面：clientWidth × clientHeight）。
 // 题签的测试在 Node 里摆镜头、摆题签，用的就是少了这一条的数（tests/stage/support/standardPanes.ts 的 engineSize）：这里到真的页面上量。
-test('放画面的那一块比沙盘栏少栏自己的一条边线（左右排的版面少在宽上，沙盘在上的版面少在高上）：四种标准的窗口上一站的页面、人物页、首页，别的竖着拿的平板上的人物页，没有行迹的人物的人物页，量到的都是 engineSize 算的那个数', async ({ page }) => {
-  test.setTimeout(240_000);
+test('放画面的那一块比沙盘栏少栏自己的一条边线（左右排的版面少在宽上，沙盘在上的版面少在高上）：四种标准的窗口上一站的页面、人物页、首页，别的竖着拿的平板上的人物页，没有行迹的人物的人物页（content/ 里没有这样的人物的时候，是把行迹从内容的清单里藏起来的人物页），量到的都是 engineSize 算的那个数', async ({ page }) => {
+  test.setTimeout(360_000);
+  const hider = await itineraryHider(page);
   const { figureId, found } = await openFigureWithTable(page, fakeUrl('#/'));
   test.skip(!found, '还没有哪一站有沙盘');
   if (!found) return;
@@ -311,17 +319,31 @@ test('放画面的那一块比沙盘栏少栏自己的一条边线（左右排�
     await check(`一站自己的沙盘（${found.stopId}）`, pane, pane, figureId, found.stopId);
     await check('人物页', ROUTE_PANES[n], pane, figureId, null);
     await check('首页', ROUTE_HOME_PANES[n], pane, figureId, 'home');
-    for (const bare of routeFiguresWithoutItinerary()) await check(`没有行迹的人物（${bare}）的人物页`, pane, pane, bare, null);
+    for (const bare of BARE) {
+      // 这一回打开的页面不知道他有行迹（文件夹里真的没有的不用藏）；量完照常
+      hider.hide(bare.hidden ? bare.figureId : null);
+      await check(`${bare.called}的人物页`, pane, pane, bare.figureId, null);
+      expect(await stagePane(page).getAttribute('data-stage-bar'), `${bare.called}的人物页：栏上不写 data-stage-bar`).toBeNull();
+      hider.hide(null);
+    }
   }
   for (const [n, pane] of UPRIGHT_PANES.entries()) await check('人物页', ROUTE_UPRIGHT_PANES[n], pane, figureId, null);
+  // 要量的至少有一位；藏的每一位，页面取到的清单里真的有他的那两项、真的换掉了
+  expect(BARE.length, 'content/ 里要有全程沙盘').toBeGreaterThan(0);
+  for (const bare of BARE.filter((one) => one.hidden)) expect(hider.seen(), `${bare.figureId}：他的行迹没有藏住（内容的清单那一小块里没有找到他的那两项）`).toContain(bare.figureId);
 });
 
 // 没有行迹的人物没有时间轴（docs/data-spec.md“谁要有行迹”）：他的人物页上的栏和一站的页面上的栏是一个样子。
 // 题签的测试照这个查他的全程沙盘（tests/stage/route-views.test.ts 的 panesOf：不带时间轴的那几种）；这里到真的页面上量。
 // 他的页面照地址打开：首页上有没有他的卡片、打不打得开，量到的都一样。
-for (const figureId of routeFiguresWithoutItinerary()) {
-  test(`没有行迹的人物（${figureId}）的人物页：四种标准的窗口上栏上不写 data-stage-bar、没有时间轴的那一条，沙盘栏的大小和上下留的空就是一站的页面上的那几个数（STANDARD_PANES）；读者点了“试试立体的沙盘”以后上面留的就是那一行话的高，不给小像多留`, async ({ page }) => {
+// 2026-12-01 起 content/ 里有全程沙盘的人物都有行迹：这一条量的是把他的行迹从内容的清单里藏起来的人物页（上面的 BARE），
+// 一位人物一条；文件夹里真的没有行迹的人物照原样量，名字也照原来的。
+for (const { figureId, hidden, called } of BARE) {
+  test(`${called}的人物页：四种标准的窗口上栏上不写 data-stage-bar、没有时间轴的那一条，沙盘栏的大小和上下留的空就是一站的页面上的那几个数（STANDARD_PANES）；读者点了“试试立体的沙盘”以后上面留的就是那一行话的高，不给小像多留`, async ({ page }) => {
     test.setTimeout(240_000);
+    // 有行迹的人物：这一条里打开的每一页都不知道他有行迹
+    const hider = await itineraryHider(page);
+    if (hidden) hider.hide(figureId);
     /** 替身记下来的“上面留多少”；连着两次量到一样才算数。 */
     const topInset = async (): Promise<number> => {
       let last: string | null = null;
@@ -364,5 +386,7 @@ for (const figureId of routeFiguresWithoutItinerary()) {
       await expect(page.locator('.stage-bar'), `${where}，读者要来的立体沙盘：没有时间轴的那一条`).toHaveCount(0);
       expect(await stagePane(page).evaluate((el) => `${(el as HTMLElement).offsetWidth} × ${(el as HTMLElement).offsetHeight}`), `${where}，读者要来的立体沙盘：沙盘栏的大小`).toBe(`${pane.size.width} × ${pane.size.height}`);
     }
+    // 藏的那一位：页面取到的清单里真的有他的那两项、真的换掉了（不然上面量的就是一张照常的页面，前面早该不合）
+    if (hidden) expect(hider.seen(), `${figureId}：他的行迹没有藏住`).toContain(figureId);
   });
 }

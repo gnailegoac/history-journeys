@@ -40,11 +40,17 @@ import {
   MADE_GZIP_MAX,
   MADE_GZIP_WARN,
   MADE_MEASURED,
+  MADE_MEASURED_SLACK,
+  madeMeasuredProblem,
   DEBUG_LINE_ENTRY,
   DIVE_ENTRY,
   STILL_ENTRY,
   STILL_GZIP_MAX,
   STILL_GZIP_WARN,
+  SLIPS_ENTRY,
+  SLIPS_GZIP_MAX,
+  SLIPS_GZIP_WARN,
+  SLIPS_MEASURED,
   LISTS_GZIP_MAX,
   LISTS_GZIP_WARN,
   SMALL_CHUNKS,
@@ -599,21 +605,39 @@ describe('自己有上限的两小块：内容的清单那一块，时间轴的�
 
 // 2026-11-30 添的第四小块：每位人物时间轴用的那一份行迹从时间轴的那一块里搬出来，一位人物一块（上面两组的名字照旧）
 describe('自己有上限的第四种小块：一位人物时间轴用的那一份行迹', () => {
-  it('上限是这两个数：30,000 字节（过了 29,000 提醒）——量到的段数最多的一份 27,298 加一成，取到整一千', () => {
+  // 2026-12-01 以前这两条的名字里写的是 27,298：那是这一份还没有进仓库、在仓库外面构建出来量到的数。进了仓库以后量到 27,588，
+  // 两个数加一成、取到整一千都是三万：上限没有动
+  it('上限是这两个数：30,000 字节（过了 29,000 提醒）——量到的段数最多的一份 27,588 加一成，取到整一千（它进仓库以前在外面量到的 27,298 算出来也是这个数）', () => {
     expect([MADE_GZIP_MAX, MADE_GZIP_WARN]).toEqual([30_000, 29_000]);
-    expect(MADE_MEASURED).toBe(27_298);
+    expect(MADE_MEASURED).toBe(27_588);
     expect(Math.round((MADE_MEASURED * 1.1) / 1000) * 1000).toBe(MADE_GZIP_MAX);
+    expect(Math.round((27_298 * 1.1) / 1000) * 1000).toBe(MADE_GZIP_MAX);
+    expect(MADE_MEASURED).toBeLessThan(MADE_GZIP_WARN);
     expect(MADE_GZIP_WARN).toBe(MADE_GZIP_MAX - 1000);
     expect(SMALL_CHUNKS.made).toEqual({ what: '这位人物时间轴用的那一份行迹（压缩以后）', max: MADE_GZIP_MAX, warnAbove: MADE_GZIP_WARN });
   });
 
-  it('定这个数的时候那么大（27,298 字节）合格、不提醒，苏轼的那一份（7,311 字节）也是；过了 29,000 提醒；正好 30,000 合格，多一个字节不合格', () => {
+  it('量到的那么大（27,588 字节；进仓库以前在外面量到的 27,298 也一样）合格、不提醒，苏轼的那一份（7,311 字节）也是；过了 29,000 提醒；正好 30,000 合格，多一个字节不合格', () => {
+    expect(smallChunkReport('made', 27_588, 'assets/itinerary.bar-x.js')).toEqual({ lines: ['这位人物时间轴用的那一份行迹（压缩以后）：27,588 字节，上限 30,000（用了 92%）　assets/itinerary.bar-x.js'], fails: [], warns: [] });
     expect(smallChunkReport('made', 27_298, 'assets/itinerary.bar-x.js')).toEqual({ lines: ['这位人物时间轴用的那一份行迹（压缩以后）：27,298 字节，上限 30,000（用了 91%）　assets/itinerary.bar-x.js'], fails: [], warns: [] });
     expect(smallChunkReport('made', 7_311, 'a.js')).toMatchObject({ fails: [], warns: [] });
     expect(smallChunkReport('made', 29_000, 'a.js').warns).toEqual([]);
     expect(smallChunkReport('made', 29_001, 'a.js')).toMatchObject({ fails: [], warns: ['这位人物时间轴用的那一份行迹（压缩以后）有 29,001 字节，快到上限 30,000 了（过了 29,000 就提醒）'] });
     expect(smallChunkReport('made', 30_000, 'a.js').fails).toEqual([]);
     expect(smallChunkReport('made', 30_001, 'a.js')).toMatchObject({ fails: ['这位人物时间轴用的那一份行迹（压缩以后）有 30,001 字节，超过了上限 30,000'], warns: [] });
+  });
+
+  it('记下来的那个数（MADE_MEASURED）同构建出来量到的最大的一小块差在它的百分之一（276 字节）以内不说话，差出去了说一句（check:size 拿量到的数来问）；进仓库以前在外面量到的 27,298 已经差出去了', () => {
+    expect(MADE_MEASURED_SLACK).toBe(276);
+    expect(madeMeasuredProblem(MADE_MEASURED)).toBeUndefined();
+    expect(madeMeasuredProblem(MADE_MEASURED + MADE_MEASURED_SLACK)).toBeUndefined();
+    expect(madeMeasuredProblem(MADE_MEASURED - MADE_MEASURED_SLACK)).toBeUndefined();
+    expect(madeMeasuredProblem(MADE_MEASURED + MADE_MEASURED_SLACK + 1)).toBe('时间轴用的那一份行迹里最大的一小块现在量到 27,865 字节，tests/content/budgetRules.ts 的 MADE_MEASURED 记的是 27,588（差了 277，许差 276）：把 MADE_MEASURED 改成现在量到的数，它上面的那一段话跟着改；上限不跟着动');
+    expect(madeMeasuredProblem(MADE_MEASURED - MADE_MEASURED_SLACK - 1)).toContain('现在量到 27,311 字节');
+    expect(madeMeasuredProblem(27_298)).toContain('差了 290');
+    // 记下的数换一个、许差的换一个，照交进来的算
+    expect(madeMeasuredProblem(1_000, 1_010, 10)).toBeUndefined();
+    expect(madeMeasuredProblem(1_000, 1_011, 10)).toContain('记的是 1,011（差了 11，许差 10）');
   });
 });
 
@@ -634,6 +658,28 @@ describe('自己有上限的第三小块：定格图的沙盘那一块', () => {
     expect(smallChunkReport('still', 5_501, 'a.js')).toMatchObject({ fails: [], warns: ['定格图的沙盘那一块（压缩以后）有 5,501 字节，快到上限 6,000 了（过了 5,500 就提醒）'] });
     expect(smallChunkReport('still', 6_000, 'a.js').fails).toEqual([]);
     expect(smallChunkReport('still', 6_001, 'a.js')).toMatchObject({ fails: ['定格图的沙盘那一块（压缩以后）有 6,001 字节，超过了上限 6,000'], warns: [] });
+  });
+});
+
+// 2026-12-01 添的第五小块：平着的纸条（另一种题签）的那一块原来只印多大，现在有自己的上限（上面几组的名字照旧）
+describe('自己有上限的第五种小块：平着的纸条（另一种题签）的那一块', () => {
+  it('上限是这两个数：6,500 字节（过了 6,000 提醒）——定这个数的时候量到 5,682；它在清单里叫 src/stage/overlay/slips.ts，不在哪一座沙盘要下载的程序的合计里', () => {
+    expect([SLIPS_GZIP_MAX, SLIPS_GZIP_WARN]).toEqual([6_500, 6_000]);
+    expect(SLIPS_MEASURED).toBe(5_682);
+    expect(SLIPS_GZIP_WARN).toBe(SLIPS_GZIP_MAX - 500);
+    expect(SLIPS_MEASURED).toBeLessThan(SLIPS_GZIP_WARN);
+    expect(SMALL_CHUNKS.slips).toEqual({ what: '平着的纸条（另一种题签）的那一块（压缩以后）', max: SLIPS_GZIP_MAX, warnAbove: SLIPS_GZIP_WARN });
+    expect(SLIPS_ENTRY).toBe('src/stage/overlay/slips.ts');
+    // 自己有上限的小块现在是这五种
+    expect(Object.keys(SMALL_CHUNKS)).toEqual(['lists', 'bar', 'made', 'still', 'slips']);
+  });
+
+  it('定这个数的时候那么大（5,682 字节）合格、不提醒；过了 6,000 提醒；正好 6,500 合格，多一个字节不合格', () => {
+    expect(smallChunkReport('slips', 5_682, 'assets/slips-x.js')).toEqual({ lines: ['平着的纸条（另一种题签）的那一块（压缩以后）：5,682 字节，上限 6,500（用了 87%）　assets/slips-x.js'], fails: [], warns: [] });
+    expect(smallChunkReport('slips', 6_000, 'a.js').warns).toEqual([]);
+    expect(smallChunkReport('slips', 6_001, 'a.js')).toMatchObject({ fails: [], warns: ['平着的纸条（另一种题签）的那一块（压缩以后）有 6,001 字节，快到上限 6,500 了（过了 6,000 就提醒）'] });
+    expect(smallChunkReport('slips', 6_500, 'a.js').fails).toEqual([]);
+    expect(smallChunkReport('slips', 6_501, 'a.js')).toMatchObject({ fails: ['平着的纸条（另一种题签）的那一块（压缩以后）有 6,501 字节，超过了上限 6,500'], warns: [] });
   });
 });
 

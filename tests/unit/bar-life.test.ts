@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ItineraryBar } from '../../src/domain/itinerary';
 import { noteLines } from '../../src/timebar/BarNote';
+import { BAR_GREGORIAN_TEXT } from '../../src/timebar/barGregorianText';
 import { BAR_NOTE_TEXT } from '../../src/timebar/barNoteText';
 import { DEFAULT_UNITS, OTHER_MIN_UNITS, ROAD_UNITS, STAY_MIN_UNITS, awayBands, barDiscs, barScale, barTicks, blockUnits, dayAt, discAt, groupSpans, squeezed, unitsAt } from '../../src/timebar/barScale';
 import type { BarDisc, BarRun } from '../../src/timebar/barScale';
@@ -396,7 +397,7 @@ describe('公历的行迹的第一行：公元年只写一次，周岁；刻度�
     return gregorianDate(gregorianDay(y, m, d) + Math.floor(day));
   };
 
-  it('年份是“1802年”（没有年名，没有括号），岁数是“3岁”（周岁，生日那一天长一岁），“在哪”是这一段的；过第一个生日以前第一行不写岁数；给读屏念的那一句照样', () => {
+  it('年份是“1802年”（没有年名，没有括号），岁数是“3岁”（周岁，生日那一天长一岁），“在哪”是这一段的；过第一个生日以前岁数是“不满1岁”；给读屏念的那一句照样', () => {
     for (const bar of [walker, long]) {
       const [, birthMonth, birthDay] = dateOf(bar, 0);
       const lastDay = bar.stretches[bar.stretches.length - 1].until;
@@ -407,22 +408,24 @@ describe('公历的行迹的第一行：公元年只写一次，周岁；刻度�
         expect(words.year, `${bar.name} 第 ${day} 天`).toBe(`${y}年`);
         // 周岁：过了今年的生日是今年减出生那一年，没过的再减一
         const full = y - dateOf(bar, 0)[0] - (m < birthMonth || (m === birthMonth && d < birthDay) ? 1 : 0);
-        expect(words.age, `${bar.name} 第 ${day} 天`).toBe(full > 0 ? `${full}岁` : '');
+        expect(words.age, `${bar.name} 第 ${day} 天`).toBe(full > 0 ? `${full}岁` : '不满1岁');
         expect(words.label).toBe(stretch.label);
         expect(words.says).toBe(stretch.says);
-        expect(words.spoken).toBe(full > 0 ? `${y}年，${full}岁，${stretch.label}。${stretch.says}。` : `${y}年，${stretch.label}。${stretch.says}。`);
+        expect(words.spoken).toBe(`${y}年，${full > 0 ? `${full}岁` : '不满1岁'}，${stretch.label}。${stretch.says}。`);
         expect(words.year + words.age).not.toMatch(/[（）虚]/);
       }
     }
     // 生日的前一天、生日那一天（编出来的短的一份：6 月 1 日生）
-    expect(wordsAt(walker, 364.9).age).toBe('');
+    expect(wordsAt(walker, 364.9).age).toBe('不满1岁');
+    expect(wordsAt(walker, 0.01).age).toBe('不满1岁');
     expect(wordsAt(walker, 365).age).toBe('1岁');
     expect(wordsAt(walker, 730).age).toBe('2岁');
     // 1 月 1 日换年份，不长岁数
     expect([wordsAt(walker, 213.9).year, wordsAt(walker, 214).year]).toEqual(['1799年', '1800年']);
     expect([wordsAt(walker, 578.9).age, wordsAt(walker, 579).age]).toEqual(['1岁', '1岁']);
     // 最前、最后两个位置是 first、last 的两行字，年份和岁数照那一天的
-    expect(wordsAt(walker, 0)).toMatchObject({ year: '1799年', age: '', label: walker.first.label, says: walker.first.says });
+    expect(wordsAt(walker, 0)).toMatchObject({ year: '1799年', age: '不满1岁', label: walker.first.label, says: walker.first.says });
+    expect(wordsAt(walker, 0).spoken).toBe(`1799年，不满1岁，${walker.first.label}。${walker.first.says}。`);
     expect(wordsAt(walker, 99999)).toMatchObject({ year: '1804年', age: '5岁', label: walker.last.label, says: walker.last.says });
     // 只放图片的栏上最前一个位置的第二行多半句（同原来一样）
     expect(wordsAt(walker, 0, true).says).toBe(`${walker.first.says}；图片上没有他的小像`);
@@ -704,11 +707,13 @@ describe('两行字放不放得下，在 Node 里算（tests/support/barFit.ts�
     expect(bad.some((problem) => problem.pane === '553 × 768')).toBe(true);
   });
 
-  it('编出来的长行迹（二百七十二段，带着“上一段”“下一段”）：六种栏上两行都放得下，平常和设了“减少动态效果”的都是；它的地名、句子用的字都在框架和苏轼那个范围的字体里（浏览器里抽几段量的时候量的是随站的字体）', { timeout: 20_000 }, () => {
+  it('编出来的长行迹（二百七十二段，带着“上一段”“下一段”）：六种栏上两行都放得下，平常和设了“减少动态效果”的都是；它的地名、句子用的字都在框架和苏轼那个范围的字体里（浏览器里抽几段量的时候量的是随站的字体）——只有公历的第一行过第一个生日以前的“不满”两个字不在：它们归公历的人物自己的黑体，这里照一个字宽算', { timeout: 20_000 }, () => {
     for (const stopYears of [true, false]) {
       const fit = fitProblems(long, BAR_PANES, { fonts: suFonts, stopYears, calm: true });
       expect(fit.problems, String(stopYears)).toEqual([]);
-      expect(fit.missing, String(stopYears)).toEqual([]);
+      // 不在这两个范围的字体里的正好是公历的第一行上固定的那两个字（src/timebar/barGregorianText.ts），别的一个也没有
+      expect(fit.missing, String(stopYears)).toEqual([...BAR_GREGORIAN_TEXT.under]);
+      expect(wordsAt(long, 1).age).toBe(`${BAR_GREGORIAN_TEXT.under}1岁`);
       // 二百七十二段、每一段碰到的每一截年月、两种、六种栏、两行
       expect(fit.checked).toBeGreaterThan(272 * 2 * 6 * 2);
     }
@@ -784,12 +789,16 @@ describe('两行字放不放得下，在 Node 里算（tests/support/barFit.ts�
 
   it('照取整像素的办法再算一遍放不放得下：苏轼的行迹和编出来的长行迹在六种栏上两行也都放得下（设了“减少动态效果”的、只放图片的也算）；每一种栏上最挤的一处同留着小数算的差不到三个像素；十二个字的“在哪”还放得下，十三个字的还是那两种栏上放不下', { timeout: 40_000 }, () => {
     const lines: string[] = [];
-    /** 一份行迹两种办法各算一遍：算的是同样多处，用到的字都在随站的字体里，每一种栏上最挤的一处两种办法差不到三个像素。 */
+    /**
+     * 一份行迹两种办法各算一遍：算的是同样多处，用到的字都在随站的字体里（公历的那一份除了第一行上固定的“不满”两个字——
+     * 它们归公历的人物自己的黑体，苏轼那个范围里没有，照一个字宽算），每一种栏上最挤的一处两种办法差不到三个像素。
+     */
     const bothWays = (name: string, bar: ItineraryBar, options: { stopYears: boolean; calm?: boolean; pictures?: boolean }) => {
       const fractional = fitProblems(bar, BAR_PANES, { fonts: suFonts, ...options });
       const whole = fitProblems(bar, BAR_PANES, { fonts: suFonts, ...options, placing: 'whole' });
       expect(whole.checked, name).toBe(fractional.checked);
-      expect(whole.missing, name).toEqual([]);
+      expect(whole.missing, name).toEqual(bar.dating === 'gregorian' ? [...BAR_GREGORIAN_TEXT.under] : []);
+      expect(fractional.missing, name).toEqual(whole.missing);
       expect(whole.tightest.map((row) => [row.pane, row.calm]), name).toEqual(fractional.tightest.map((row) => [row.pane, row.calm]));
       whole.tightest.forEach((row, i) => {
         expect(Math.abs(row.first - fractional.tightest[i].first), `${name}，${row.pane}，第一行`).toBeLessThan(3);

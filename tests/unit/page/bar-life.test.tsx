@@ -198,18 +198,18 @@ describe('轴的另一种画法（sizes.band）：两次住在站里之间的各
 });
 
 describe('公历的行迹画出来的第一行和刻度', () => {
-  it('第一行是年份、周岁、在哪三样；过第一个生日以前只有年份和在哪两样（不留一块空的岁数）；轴下面的年份是整十的公元年，没有哪两样东西用了同一个 key', async () => {
+  it('第一行是年份、周岁、在哪三样；过第一个生日以前岁数那一样是“不满1岁”；轴下面的年份是整十的公元年，没有哪两样东西用了同一个 key', async () => {
     const complaints: string[] = [];
     const error = console.error;
     console.error = (...args: unknown[]) => void complaints.push(args.map(String).join(' '));
     g.__barBox = { inner: 939, axis: 909 };
     try {
       const born = await mount(walker, walkerRoute.sections, { stopYears: true, day: 0 });
-      expect(born.all('.bar-when span').map((span) => span.textContent)).toEqual(['1799年', walker.first.label]);
-      expect(born.q('.bar-track')!.getAttribute('aria-valuetext')).toBe(`1799年，${walker.first.label}。${walker.first.says}。`);
-      // 点开“图例”，最前面的那一行也是两样：没有一块空的岁数
+      expect(born.all('.bar-when span').map((span) => span.textContent)).toEqual(['1799年', '不满1岁', walker.first.label]);
+      expect(born.q('.bar-track')!.getAttribute('aria-valuetext')).toBe(`1799年，不满1岁，${walker.first.label}。${walker.first.says}。`);
+      // 点开“图例”，最前面的那一行也是这三样
       await act(async () => born.q('.bar-note')!.click());
-      expect(born.all('.bar-now-when span').map((span) => span.textContent)).toEqual(['1799年', walker.first.label]);
+      expect(born.all('.bar-now-when span').map((span) => span.textContent)).toEqual(['1799年', '不满1岁', walker.first.label]);
       await born.unmount();
       const later = await mount(walker, walkerRoute.sections, { stopYears: true, day: 800 });
       expect(later.all('.bar-when span').map((span) => span.textContent)).toEqual(['1801年', '2岁', '在丑泉']);

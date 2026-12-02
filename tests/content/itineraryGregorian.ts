@@ -12,6 +12,7 @@
 
 import type { Itinerary, ItineraryCopy, ItineraryMoment, ItineraryStretch } from '../../src/domain/itinerary';
 import type { RouteScene } from '../../src/domain/scene';
+import { BAR_NOTE_TEXT } from '../../src/timebar/barNoteText';
 import { birthdayIn, easterOf, gregorianDate, gregorianDay, gregorianDayOfIso, gregorianIso, gregorianPeriods, gregorianWindow, instantName, placeInstants, weekdayOf } from '../support/itineraryTool';
 import type { GregorianInstant } from '../support/itineraryTool';
 import { anything, bool, checkShape, list, lngLat, number, numberIn, oneOf, optional, strict, tagged, text, violation } from './shape';
@@ -49,6 +50,8 @@ const SOURCE_BASES = ['own-words', 'record', 'later'];
 export const GREGORIAN_PRECISIONS = ['day', 'month', 'season', 'year', 'before', 'after', 'not-found', 'about', 'plan', 'between', 'either'] as const;
 export const ATTESTS = ['leaves', 'arrives', 'there', 'plans'] as const;
 export const LEGEND_KEYS = ['figure', 'scale', 'narrow', 'even', 'names', 'moves', 'ages', 'camera', 'discs'] as const;
+/** “图例”里讲路上是匀着走的那一句：页面印的总是固定的这一句，legend 里写了 even 的要同它一字不差。 */
+export const LEGEND_EVEN: string = BAR_NOTE_TEXT.even;
 
 /** 同一个日子还靠着的别的记载。copy 是一份或者两份，另查。 */
 const ALSO = strict({ text, head: optional(text), copy: anything, sourceId: text });
@@ -149,6 +152,9 @@ export function checkGregorianShape(data: unknown, file: string): Violation[] {
     if (out.length === 0 && narrowest / pace < SIZES_BLOCK_MIN_S) zero('sizes.pace', `最窄的一段（${narrowest} 个单位）照每秒 ${pace} 个单位播放，走完不到 ${SIZES_BLOCK_MIN_S} 秒：播放时一帧最多走最窄的一段那么远，这么短圆钮走不动。把 sizes.units 里的三个“最窄”放宽，或者把 sizes.pace 改小`);
   }
   for (const [key, written] of Object.entries(itinerary.legend ?? {})) if ((written ?? '').trim() === '') zero(`legend.${key}`, '写了就不能是空的');
+  // even：页面印的总是固定的那一句（src/timebar/barNoteText.ts），文件里写了它就要同那一句一字不差——写得不一样，读文件的人会以为印的是文件里的
+  const even = itinerary.legend?.even;
+  if (even !== undefined && even.trim() !== '' && even !== LEGEND_EVEN) zero('legend.even', `写了就要同固定的那一句一字不差（页面印的总是固定的这一句）：“${LEGEND_EVEN}”；别的话写在 legend 的别的几句里，或者不写 even`);
   const moment = (value: ItineraryMoment, field: string): void => {
     const problem = copyProblem(value.copy);
     if (problem) zero(`${field}.copy`, problem);

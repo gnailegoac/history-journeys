@@ -14,7 +14,8 @@ import { style as madeUpStyle } from '../stage/support/madeUpStyle';
 import { ROUTE_SPOT_CLEAR_DEFAULT_KM, ROUTE_SPOT_CLEAR_KM, routeSpotClearKm } from '../stage/support/routeFacts';
 import { PLACING_SHARED_PERIOD, PLACING_SQUEEZED, PLACING_TWO_PERIODS, barText, gregorianIso, projectItinerary } from '../support/itineraryTool';
 import { tableViews } from '../support/itineraryViews';
-import { FIRST_SAYS_MAX, GREGORIAN_LABEL_MAX, GREGORIAN_SAYS_MAX, SIZES_BLOCK_MIN_S, dayNumbers, feastDays, formProblems, hasMonth, hasYear, shortenings, timeProblem, widthOf } from './itineraryGregorian';
+import { BAR_NOTE_TEXT } from '../../src/timebar/barNoteText';
+import { FIRST_SAYS_MAX, GREGORIAN_LABEL_MAX, GREGORIAN_SAYS_MAX, LEGEND_EVEN, SIZES_BLOCK_MIN_S, dayNumbers, feastDays, formProblems, hasMonth, hasYear, shortenings, timeProblem, widthOf } from './itineraryGregorian';
 import {
   DATINGS,
   BAR_RUNS_MAX,
@@ -235,6 +236,20 @@ describe('格式：新添的字段只有写了 dating: "gregorian" 的文件才�
     expect(shape((data) => ((data.legend as Record<string, unknown>).discs = '圆圈里的数字是他的两站。'))).toEqual([]);
     // about 里面写什么不管
     expect(shape((data) => (data.about = { anything: [1, 2, { deep: true }] }))).toEqual([]);
+  });
+
+  it('legend.even 写了就要同固定的那一句一字不差（页面印的总是固定的那一句）：一字不差的许，不写的许；改了一个字、多一个句号、只写一半、前面多一个空格的都不许；空的只说“不能是空的”', () => {
+    const even = (written: unknown) => (data: Record<string, unknown>) => void ((data.legend as Record<string, unknown>).even = written);
+    expect(LEGEND_EVEN).toBe('两个有日子的地方之间，小像在路上是匀着走的；哪一天到了哪里没有记载。');
+    expect(LEGEND_EVEN).toBe(BAR_NOTE_TEXT.even);
+    expect(shape(even(LEGEND_EVEN))).toEqual([]);
+    expect(shape((data) => delete (data.legend as Record<string, unknown>).even)).toEqual([]);
+    for (const other of [LEGEND_EVEN.replace('匀着', '慢慢'), `${LEGEND_EVEN}。`, LEGEND_EVEN.slice(0, 20), ` ${LEGEND_EVEN}`, '他在路上走得很快。']) {
+      expect(shape(even(other)), other).toEqual([said(`legend.even：写了就要同固定的那一句一字不差（页面印的总是固定的这一句）：“${LEGEND_EVEN}”`)]);
+    }
+    expect(shape(even(' '))).toEqual([said('legend.even：写了就不能是空的')]);
+    // 别的几句照旧随便写
+    expect(shape((data) => ((data.legend as Record<string, unknown>).scale = LEGEND_EVEN.replace('匀着', '慢慢')))).toEqual([]);
   });
 
   it('住下来的一段不写 waypoints（住在一站的、住在别处的都一样）；路上的一处可以没有 date、可以写 unsure、可以叫“离开某地”“还在某地”', () => {

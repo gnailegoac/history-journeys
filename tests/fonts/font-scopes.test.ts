@@ -26,6 +26,7 @@ import {
 import type { FontScopeSizes } from '../content/budgetRules';
 import { fixtureScene } from '../support/fixtureScene';
 import {
+  DATED_SOURCES,
   FONTS_BY_SCOPE,
   PRELOAD_BLOCK,
   PRESSED_SOURCES,
@@ -63,6 +64,7 @@ import {
   sourceFiles,
   stripComments,
   withPreloadBlock,
+  wordsOnly,
   writtenForScopes,
 } from '../support/fontTool';
 import type { ScopeFile, ScopeFileRecord, ScopePlan, SiteText, SiteTexts } from '../support/fontTool';
@@ -276,6 +278,54 @@ describe('字体文件按范围分：哪些字归哪个文件（编出来的两�
     expect(hasNone(made, 'yanlu-song-ann-more', '鳄鲨鳅鲟')).toBe(true);
     // 没有时间轴的人物：“图例”里的话不归他
     expect(names(made)).not.toContain('yanlu-song-bob-more');
+  });
+
+  it('只有一种纪日的时间轴才印的固定的字（DATED_SOURCES 里的文件）：归做出来的那一份行迹是这种纪日的人物——他的黑体一份、他不用点开的宋体里一份；框架里没有，别的人物的文件里没有；这样的人物一位也没有的时候哪个文件里都没有；文件里的英文字母不跟着进黑体。做出来的那一份里“图例”的句子（legend）进他点开才要的文件，一段带着的地名点的名字（name）同题签一样数', () => {
+    expect(DATED_SOURCES).toEqual({ 'src/timebar/barGregorianText.ts': 'gregorian' });
+    // 列在那里的是界面的程序文件，仓库里真有；不同时列在“点开才看得见”的那张单子上
+    for (const path of Object.keys(DATED_SOURCES)) {
+      expect(isInterfaceSource(path), path).toBe(true);
+      expect(sourceFiles(), path).toContain(path);
+      expect(PRESSED_SOURCES, path).not.toContain(path);
+    }
+    expect(wordsOnly("// 注释里的鹰不算\nexport const G = { under: '鹬蚌' } as const; /* 鸢 */\n")).toBe('鹬蚌');
+    const withDated = (change: (site: SiteText) => void = () => {}): SiteText =>
+      madeUpSite((site) => {
+        site.sources['src/timebar/barGregorianText.ts'] = "// 注释里的鹰不算\nexport const G = { under: '鹬蚌' } as const;\n";
+        change(site);
+      });
+    const gregorian = (site: SiteText): void => {
+      const ann = site.figures[0];
+      ann.bar = { ...ann.bar!, dating: 'gregorian', legend: { figure: '鹳', names: '鹈' }, stretches: [{ ...ann.bar!.stretches[0], name: '鹕' }] };
+    };
+    // 甲人的那一份是公历的：字归他
+    const made = plan(withDated(gregorian));
+    expect(has(made, 'yanlu-sans-ann', '鹬蚌')).toBe(true);
+    expect(has(made, 'yanlu-song-ann', '鹬蚌')).toBe(true);
+    for (const name of names(made).filter((item) => !['yanlu-sans-ann', 'yanlu-song-ann'].includes(item))) expect(hasNone(made, name, '鹬蚌鹰'), name).toBe(true);
+    // 文件里的英文字母（export、const……）没有跟着进他的黑体：黑体里还是没有英文字母
+    expect([...file(made, 'yanlu-sans-ann').characters].filter((ch) => /[A-Za-z]/.test(ch))).toEqual([]);
+    // “图例”里他自己的句子点开才看得见；一段带着的地名点的名字是题签（竖着的纸条：楷体一份，不用点开的宋体里一份）
+    expect(has(made, 'yanlu-song-ann-more', '鹳鹈')).toBe(true);
+    expect(hasNone(made, 'yanlu-song-ann', '鹳鹈')).toBe(true);
+    expect(has(made, 'yanlu-kai-ann', '鹕')).toBe(true);
+    expect(has(made, 'yanlu-song-ann', '鹕')).toBe(true);
+    // 平着的纸条的沙盘上，那个名字只归宋体（同题签一样）：没有楷体的文件
+    const slips = planScopes(withDated(gregorian), { joiners: '', labelKindOf: () => 'slip' as const });
+    expect(names(slips)).not.toContain('yanlu-kai-ann');
+    expect(has(slips, 'yanlu-song-ann', '鹕')).toBe(true);
+    // 首页摆着的是他（头一位可以点进去的）：首页拿的也是他的这几个文件，字都在
+    expect(texts(withDated(gregorian)).pages.find((item) => item.kind === 'home')!.sans.has('鹬')).toBe(true);
+    // 甲人的那一份不是公历的（原来的样子）：这两个字哪个文件里都没有，每个文件同没有那个程序文件的时候一个字不差
+    const lunar = plan(withDated());
+    for (const name of names(lunar)) expect(hasNone(lunar, name, '鹬蚌鹰'), name).toBe(true);
+    expect(lines(lunar)).toEqual(lines(plan()));
+    // 那个文件不算框架的字，也不算点开才看得见的：换一张单子（不认它是哪一种纪日的），它就同别的程序文件一样进了框架
+    const plain = planScopes(withDated(gregorian), { joiners: '', ...STRIPS, datedSources: {} });
+    expect(has(plain, 'yanlu-song', '鹬蚌')).toBe(true);
+    expect(hasNone(plain, 'yanlu-sans-ann', '鹬蚌')).toBe(true);
+    // 仓库里真的那个文件：注释以外的字只有公历第一行上的那两个
+    expect(wordsOnly(text('src/timebar/barGregorianText.ts'))).toBe('不满');
   });
 
   it('一站的文件是整份的：那一站的页面除了框架以外显示的字都在，人物页上也有的字（“鳌”、它自己的标题）照样带着——范围之间不比较', () => {

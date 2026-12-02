@@ -39,7 +39,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
-import { BAR_ENTRY, DEBUG_LINE_ENTRY, DIVE_ENTRY, ENGINE_ENTRY, ENGINE_GZIP_MAX, LISTS_ENTRY, PAGE_ENTRY, ROUTE_ENTRY, SLIPS_ENTRY, SMALL_CHUNKS, STILL_ENTRY, familyEntry, fontScopeReport, programReport, programSizes, smallChunkReport, staticClosure, styleEntry, styleRouteEntry, withCommas } from '../content/budgetRules';
+import { BAR_ENTRY, DEBUG_LINE_ENTRY, DIVE_ENTRY, ENGINE_ENTRY, ENGINE_GZIP_MAX, LISTS_ENTRY, MADE_MEASURED, MADE_MEASURED_SLACK, PAGE_ENTRY, ROUTE_ENTRY, SLIPS_ENTRY, SMALL_CHUNKS, STILL_ENTRY, familyEntry, fontScopeReport, madeMeasuredProblem, programReport, programSizes, smallChunkReport, staticClosure, styleEntry, styleRouteEntry, withCommas } from '../content/budgetRules';
 import type { BuildManifest, SizeReport } from '../content/budgetRules';
 import { CONTAINER_MAX, CQW_MAX, builtFonts, builtStyleProblems, fontFaces, fontPreloads, inDist, styleSheetLinks } from '../support/builtFonts';
 import { oldIpadSheet } from '../support/oldIpadSheet';
@@ -427,7 +427,9 @@ describe('时间轴的那一块', () => {
 });
 
 describe('另一种题签（平着的纸条）的那一块', () => {
-  it('单独一块，写了这一种题签的沙盘才下载；页面的程序、沙盘程序、全程沙盘那一块都不带着它，它自己什么也不引；页面的程序还是一个文件；多大印出来（没有单独的上限）', () => {
+  // 2026-12-01 以前这一条的名字末尾是“多大印出来（没有单独的上限）”：那时只印它多大。小像上了歌德的沙盘那一天给它定了自己的上限
+  //（tests/content/budgetRules.ts 的 SLIPS_GZIP_MAX），别的几句照旧查
+  it(`单独一块，写了这一种题签的沙盘才下载；页面的程序、沙盘程序、全程沙盘那一块都不带着它，它自己什么也不引；页面的程序还是一个文件；压缩以后不超过 ${withCommas(SMALL_CHUNKS.slips.max)} 字节（过了 ${withCommas(SMALL_CHUNKS.slips.warnAbove)} 提醒），多大印出来`, () => {
     expect(existsSync(MANIFEST), '没有 dist/.vite/manifest.json：先运行 npm run build').toBe(true);
     const manifest = readManifest(new TextDecoder().decode(readFileSync(MANIFEST)));
     const read = (file: string): string => new TextDecoder().decode(readFileSync(new URL(file, DIST)));
@@ -446,7 +448,11 @@ describe('另一种题签（平着的纸条）的那一块', () => {
       expect(chunk, `平着的纸条的那一块里没有 ${word}`).toContain(word);
       for (const entry of [PAGE_ENTRY, ENGINE_ENTRY, ROUTE_ENTRY]) expect(read(manifest[entry].file).includes(word), `${entry} 的那一块里有 ${word}`).toBe(false);
     }
-    console.log(`  平着的纸条（另一种题签）的那一块（压缩以后）：${withCommas(gzipOnDisk(slips.file))} 字节（没有单独的上限），写了这一种题签的沙盘才下载　${slips.file}`);
+    // 它有自己的上限（它不在哪一座沙盘“要下载的程序”的那一笔合计里）
+    const report = smallChunkReport('slips', gzipOnDisk(slips.file), slips.file);
+    console.log([...report.lines.map((line) => `  ${line}`), '  写了这一种题签的沙盘才下载；不算在哪一座沙盘要下载的程序的合计里'].join('\n'));
+    for (const warn of report.warns) console.warn(`[check:size] 快到上限了：${warn}`);
+    expect(report.fails).toEqual([]);
   });
 });
 
@@ -471,6 +477,7 @@ describe('时间轴的那一块', () => {
     // 页面的程序、时间轴的那一块里一句也没有（时间轴的那一块不带哪一位人物的行迹：多一位人物，它不长）
     const bars = Object.entries(import.meta.glob<{ first: { says: string }; stretches: { id: string; says: string }[] }>('/content/figures/*/itinerary.bar.json', { import: 'default', eager: true }));
     expect(bars.length).toBeGreaterThan(0);
+    const madeSizes: number[] = [];
     for (const [path, made] of bars) {
       const item = manifest[path.slice(1)];
       expect(item, `构建清单里没有 ${path.slice(1)} 这一项：这位人物时间轴用的那一份行迹没有成为单独的一小块`).toBeDefined();
@@ -487,11 +494,17 @@ describe('时间轴的那一块', () => {
         expect(chunk.includes(says), `${path} 里的“${says}”出现在时间轴的那一块里：那一块不带哪一位人物的行迹`).toBe(false);
         expect(own.includes(says), `${path} 里的“${says}”不在这位人物自己的那一小块里`).toBe(true);
       }
-      const report = smallChunkReport('made', gzipOnDisk(item.file), item.file);
+      madeSizes.push(gzipOnDisk(item.file));
+      const report = smallChunkReport('made', madeSizes[madeSizes.length - 1], item.file);
       console.log(`  ${path.slice(1)}：${report.lines.join('\n  ')}\n  栏里摆上这位人物的全程沙盘才下载，同时间轴的那一块一起取`);
       for (const warn of report.warns) console.warn(`[check:size] 快到上限了：${warn}`);
       expect(report.fails).toEqual([]);
     }
+    // 定上限的时候记下来的那个数（tests/content/budgetRules.ts 的 MADE_MEASURED）说的是最大的一小块量到多大：这里拿现在量到的同它对一下，
+    // 两个数印在一起；差出了它的百分之一，这一条不过（不然哪一份行迹改大了、改小了，那个数就悄悄不真了）
+    const largest = Math.max(...madeSizes);
+    console.log(`  最大的一小块现在量到 ${withCommas(largest)} 字节；记下来的数（MADE_MEASURED）是 ${withCommas(MADE_MEASURED)}，许差 ${withCommas(MADE_MEASURED_SLACK)}`);
+    expect(madeMeasuredProblem(largest)).toBeUndefined();
   });
 });
 
@@ -509,6 +522,7 @@ describe('手写的那一份行迹', () => {
     const lists = read(manifest[LISTS_ENTRY].file);
     interface Hand {
       about: unknown;
+      copies?: unknown;
       sources: { cite: string; read: string }[];
       stretches: { id: string; note?: string; where?: string; waypoints?: { note?: string }[] }[];
     }
@@ -539,10 +553,18 @@ describe('手写的那一份行迹', () => {
         expect(fold.includes(written(source.read)), `${path} 的“${source.read}”出现在凭据点开才下载的那一块里：每位人物的出处该在他自己的那一小块里`).toBe(false);
         expect(lists.includes(written(source.read)), `${path} 的“${source.read}”出现在内容的清单那一块里`).toBe(false);
       }
-      // 别的字段：说明这份文件怎么写的那几段（about），每一段、路上每一处考证的话（note）——时间轴用的那一份里没有的，哪一块里都没有
-      const rest = [...strings(hand.about), ...hand.stretches.flatMap((stretch) => [stretch.note, ...(stretch.waypoints ?? []).map((point) => point.note)])]
+      // 别的字段：说明这份文件怎么写的那几段（about），存下来的抄本的单子（copies，公历的行迹才有），每一段里的每一样——考证的话（note）、
+      // 路上各处、日子的原话和它的出处……——时间轴用的那一份里没有的，哪一块里都没有。
+      // 2026-12-01 以前只抽 about 和各段、各处的 note：歌德的那一份 note 写得少，够长的正好二十句，不比二十多；现在各段里的每一样都查
+      //（原来抽的那些都还在里面），两位人物都比原来查得多
+      const noted = [...strings(hand.about), ...hand.stretches.flatMap((stretch) => [stretch.note, ...(stretch.waypoints ?? []).map((point) => point.note)])]
         .filter((text): text is string => typeof text === 'string' && text.length >= 12 && !made.includes(written(text)));
-      expect(rest.length, `${path}：about 和 note 里够长的话`).toBeGreaterThan(20);
+      // 各段里写着的出处的 id（sourceIds、sourceId）是 sources 里的字，本来就在出处那一小块里：不算在“别的字段”里
+      const ofSources = new Set(strings(hand.sources));
+      const rest = [...new Set([...strings(hand.about), ...strings(hand.copies ?? []), ...strings(hand.stretches)])].filter((text) => text.length >= 12 && !ofSources.has(text) && !made.includes(written(text)));
+      for (const text of noted) expect(rest, `${path}：原来抽的那一句“${text.slice(0, 20)}…”还在查的里面`).toContain(text);
+      expect(rest.length, `${path}：about、copies 和各段里够长的话`).toBeGreaterThan(20);
+      expect(rest.length, `${path}：比只抽 about 和 note 的时候查得多`).toBeGreaterThanOrEqual(new Set(noted).size);
       for (const text of rest) {
         for (const [where, chunk] of [['页面一打开就下载的程序', page], ['时间轴的那一块', bar], ['凭据点开才下载的那一块', fold], ['这位人物的出处那一小块', own], ['内容的清单那一块', lists]] as const) {
           expect(chunk.includes(written(text)), `${path} 里的“${text.slice(0, 30)}…”出现在${where}里：只有 sources 一个字段该进网站`).toBe(false);

@@ -40,7 +40,7 @@ import { realRouteScene, realSceneKeys } from './support/realScenes';
 import type { RealRouteScene } from './support/realScenes';
 import { HOME_PANES, NOTICE_HEAD_PX, NOTICE_ROW_TOP, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, STANDARD_PANES, UPRIGHT_PANES, engineSize } from './support/standardPanes';
 import type { StandardPane } from './support/standardPanes';
-import { ROUTE_CAMERA_NEAREST_DEFAULT_M, ROUTE_CAMERA_NEAREST_M, camerasTooNear, journeysWithNotesPrinted, ownJourneysTold, ownRoadsHeldInPane, routeCameraNearestM, schematicWherePointed } from './support/routeFacts';
+import { LEFT_OUT_WITH_HEAD, ROUTE_CAMERA_NEAREST_DEFAULT_M, ROUTE_CAMERA_NEAREST_M, camerasTooNear, journeysWithNotesPrinted, leftOutWithHead, ownJourneysTold, ownRoadsHeldInPane, routeCameraNearestM, schematicWherePointed } from './support/routeFacts';
 import { isAreaName, labelSize, routeSectionStrips } from './support/stripSizes';
 
 interface Pane {
@@ -114,12 +114,18 @@ interface TablePanes {
  * 每叫一次都记一笔（ASKED）：“题签”那一组后面有一条测试拿这张账去对文件夹。
  */
 function panesOf(key: string): TablePanes {
-  const bar = hasItinerary(key);
-  const panes: TablePanes = bar
-    ? { bar, standard: STANDARD, withNotice: WITH_NOTICE, home: HOME, wholeView: [...WITH_BAR, ...WITH_BAR.map(withNotice), ...HOME, ...UPRIGHT] }
-    : { bar, standard: WITHOUT_BAR, withNotice: WITHOUT_BAR.map(withNotice), home: HOME_BARE, wholeView: [...WITHOUT_BAR, ...WITHOUT_BAR.map(withNotice), ...HOME_BARE, ...UPRIGHT_BARE] };
+  const panes = panesFor(hasItinerary(key));
   ASKED.set(key, panes);
   return panes;
+}
+/**
+ * 两套栏本身（不看文件夹）：bar 是这位人物有没有行迹。content/ 里有全程沙盘的每一位人物都有行迹的时候（2026-12-01 起就是这样），
+ * 没有行迹的那一套没有真的沙盘走到：“照文件夹读”的那一条测试照编出来的一位（没有行迹）把这一套再对一遍。
+ */
+function panesFor(bar: boolean): TablePanes {
+  return bar
+    ? { bar, standard: STANDARD, withNotice: WITH_NOTICE, home: HOME, wholeView: [...WITH_BAR, ...WITH_BAR.map(withNotice), ...HOME, ...UPRIGHT] }
+    : { bar, standard: WITHOUT_BAR, withNotice: WITHOUT_BAR.map(withNotice), home: HOME_BARE, wholeView: [...WITHOUT_BAR, ...WITHOUT_BAR.map(withNotice), ...HOME_BARE, ...UPRIGHT_BARE] };
 }
 /** 收集测试的时候记下来的：哪一座沙盘查的是哪些栏。 */
 const ASKED = new Map<string, TablePanes>();
@@ -548,19 +554,32 @@ describe.each(realSceneKeys('route'))('%s 的题签', (key) => {
   });
 
   describe.each(T.withNotice)('上面多一行说明的画面 $name', (pane) => {
-    it.each(NAMES)('%s：每一节的题签一条也不少（最长的引线打印出来，不设上限）', (names) => {
+    // “再给小像留出地方”的栏上，这座沙盘有没有点了名、许它在这一种栏上不摆的没有点的名字（./support/routeFacts.ts 的 LEFT_OUT_WITH_HEAD）。
+    // 有的那一种栏，这一条的名字照实说；别的栏（和单子上没有的沙盘）名字同原来一个字不差，查的也同原来一样
+    const allowed = leftOutWithHead(key).filter((row) => pane.name === `${row.pane}，上面多一行说明、再给小像留出地方`);
+    const title = allowed.length > 0 ? '%s：每一节的题签一条也不少——单子上点了名的没有点的名字除外：这一种栏上它们真的摆不下，连小节印出来（最长的引线打印出来，不设上限）' : '%s：每一节的题签一条也不少（最长的引线打印出来，不设上限）';
+    it.each(NAMES)(title, (names) => {
       const R = realRouteScene(key);
       const problems: string[] = [];
+      const leftOut: string[] = [];
       const lines: string[] = [];
       for (const section of R.scene.sections) {
         const { input, text } = arranged(R, section, pane, names);
         const result = placeLabels(R, input);
-        for (const p of result) if (p.hidden) problems.push(`${section.heading}：“${text(p.id)}”${hiddenWhy(p)}`);
+        for (const p of result) {
+          if (!p.hidden) continue;
+          // 许它不摆的只有单子上的那一节的那一条，而且是因为“没有点的名字四周没有空”才没摆的；别的照旧算摆不下
+          const listed = p.why === 'area' && allowed.some((row) => row.section === section.heading && row.strip === p.id);
+          (listed ? leftOut : problems).push(`${section.heading}：“${text(p.id)}”${hiddenWhy(p)}`);
+        }
         const worst = result.reduce((best, p) => (leaderPx(p) > leaderPx(best) ? p : best), result[0]);
         lines.push(`${section.heading} ${leaderPx(worst).toFixed(0)}（${text(worst.id)}）`);
       }
       console.log(`${key} ${pane.name} ${names === 'ancient' ? '当时的名字' : '今天的名字'}：各节最长的引线 ${lines.join('，')}`);
+      if (allowed.length > 0) console.log(`${key} ${pane.name} ${names === 'ancient' ? '当时的名字' : '今天的名字'}：这一种栏上不摆的没有点的名字（单子上点了名的 ${allowed.length} 条）：${leftOut.join('；')}`);
       expect(problems).toEqual([]);
+      // 单子上的每一条真的摆不下：摆得下了，就要从单子上去掉（不然这张单子会越留越长）
+      expect(leftOut, '单子上点了名的名字里有摆得下的：从 tests/stage/support/routeFacts.ts 的 LEFT_OUT_WITH_HEAD 里去掉它').toHaveLength(allowed.length);
     });
   });
 });
@@ -664,8 +683,46 @@ describe('一座全程沙盘查的是它的页面摆得出来的栏：带不带�
           : `${key}：这位人物有行迹，带着时间轴的栏都查（标准的 ${asked.standard.length} 种，上面多一行说明的 ${asked.withNotice.length} 种里有“再给小像留出地方”的 ${WITH_HEAD.length} 种，首页的 ${asked.home.length} 种，“全程”那一节 ${asked.wholeView.length} 种）`,
       );
     }
+    // content/ 里现在有没有“有全程沙盘、没有行迹”的人物，照实说。没有行迹的那一套栏（panesFor(false)）另对一遍，不靠哪一座真的沙盘：
+    // 不带时间轴的那几种，带着时间轴的、“再给小像留出地方”的一种也没有——content/ 里一位这样的人物也没有的时候，这一头就靠这几句守着
+    const bareKeys = keys.filter((key) => without.includes(key.split('/')[0]));
+    const bare0 = panesFor(false);
+    expect(bare0.bar).toBe(false);
+    expect([names(bare0.standard), names(bare0.withNotice), names(bare0.home), names(bare0.wholeView)]).toEqual([want.without.standard, want.without.withNotice, want.without.home, want.without.wholeView]);
+    const bareAll = [...bare0.standard, ...bare0.withNotice, ...bare0.home, ...bare0.wholeView].map((pane) => pane.name);
+    expect(bareAll.filter((name) => name.includes('带时间轴') || name.endsWith('再给小像留出地方'))).toEqual([]);
+    expect(panesFor(true).bar).toBe(true);
+    expect(names(panesFor(true).withNotice)).toEqual(want.with.withNotice);
+    lines.push(
+      bareKeys.length === 0
+        ? `content/ 里现在没有“有全程沙盘、没有行迹”的人物（${keys.length} 座全程沙盘的人物都有行迹）：没有行迹的那一套栏照编出来的一位另对了一遍（标准的 ${bare0.standard.length} 种，上面多一行说明的 ${bare0.withNotice.length} 种，首页的 ${bare0.home.length} 种，“全程”那一节 ${bare0.wholeView.length} 种，带着时间轴的一种也没有）`
+        : `content/ 里有全程沙盘、没有行迹的人物：${bareKeys.join('、')}`,
+    );
     console.log(lines.join('\n'));
-    expect(lines).toHaveLength(keys.length);
+    expect(lines).toHaveLength(keys.length + 1);
+  });
+
+  it('“再给小像留出地方”的栏上许它不摆的没有点的名字（./support/routeFacts.ts 的 LEFT_OUT_WITH_HEAD）：单子上的每一座是 content/ 里有行迹的全程沙盘；每一条说的栏是带着时间轴的四种之一，小节、题签在那座沙盘里都有，题签在那一节的单子上，同一条不写两遍；单子上没有的沙盘一条也没有——现在只有歌德的那一座，两条', () => {
+    const keys = realSceneKeys('route');
+    for (const [key, rows] of Object.entries(LEFT_OUT_WITH_HEAD)) {
+      expect(keys, key).toContain(key);
+      expect(hasItinerary(key), `${key}：没有行迹的人物的页面摆不出“再给小像留出地方”的栏`).toBe(true);
+      const R = realRouteScene(key);
+      for (const row of rows) {
+        const where = `${key} ${row.pane} ${row.section} ${row.strip}`;
+        expect(WITH_BAR.map((pane) => pane.name), where).toContain(row.pane);
+        const section = R.scene.sections.find((one) => one.heading === row.section);
+        expect(section, where).toBeDefined();
+        expect(section!.strips, where).toContain(row.strip);
+        expect(R.scene.strips.some((strip) => strip.id === row.strip), where).toBe(true);
+      }
+      expect(new Set(rows.map((row) => `${row.pane}|${row.section}|${row.strip}`)).size, key).toBe(rows.length);
+    }
+    for (const key of keys.filter((one) => !Object.hasOwn(LEFT_OUT_WITH_HEAD, one))) expect(leftOutWithHead(key), key).toEqual([]);
+    expect(leftOutWithHead('nobody/route')).toEqual([]);
+    expect(leftOutWithHead('x/route', { 'x/route': [{ pane: '甲', section: '乙', strip: '丙' }] })).toEqual([{ pane: '甲', section: '乙', strip: '丙' }]);
+    expect(Object.keys(LEFT_OUT_WITH_HEAD)).toEqual(['goethe/route']);
+    expect(LEFT_OUT_WITH_HEAD['goethe/route'].map((row) => `${row.pane}｜${row.section}｜${row.strip}`)).toEqual(['768 × 669，带时间轴｜全程｜s-adriatischesmeer', '768 × 669，带时间轴｜罗马｜s-kirchenstaat']);
   });
 });
 

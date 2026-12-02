@@ -94,13 +94,24 @@ export const BAR_GZIP_MAX = 9_500;
 export const BAR_GZIP_WARN = 9_000;
 /**
  * 一位人物时间轴用的那一份行迹（itinerary.bar.json）那一小块压缩以后最大多少字节；过了多少提醒一句。一位人物一块，各查各的。
- * 2026-11-30 定这个数的时候量的是段数最多的一份（二百七十六段，还没有进仓库：在仓库外面照同样的办法构建出来量的），MADE_MEASURED 字节；
- * 上限是它加一成（差两千七百来个字节）、取到整一千；提醒的线在上限下面一千。苏轼的那一份（六十一段）是 7,311 字节。
- * 到了提醒的线先看那一份里什么是时间轴用不着的（说不准的话最占地方），不抬上限。
+ * 量的是段数最多的一份——歌德的，二百七十六段——构建出来的那一小块，MADE_MEASURED 字节：2026-11-30 定上限的时候它还没有进仓库，
+ * 在仓库外面照同样的办法构建出来量到 27,298；2026-12-01 它进了仓库，照进来的那一份量是 27,588（定稿的时候改了几处字，
+ * 工具又添了 wide、playIn 两样）。上限是量到的数加一成、取到整一千（两个数算出来都是三万）；提醒的线在上限下面一千。
+ * 苏轼的那一份（六十一段）是 7,311 字节。到了提醒的线先看那一份里什么是时间轴用不着的（说不准的话最占地方），不抬上限。
  */
-export const MADE_MEASURED = 27_298;
+export const MADE_MEASURED = 27_588;
 export const MADE_GZIP_MAX = 30_000;
 export const MADE_GZIP_WARN = 29_000;
+/**
+ * MADE_MEASURED 是一个记下来的数，不是每回量出来的：构建出来的最大的那一小块同它差多少字节以内还算“就是这个数”（它的百分之一；
+ * 压缩在不同的机器上会差几个字节）。差出去了，check:size 不过——那个数照现在量到的改，上面那一段话跟着改；上限不跟着动。
+ */
+export const MADE_MEASURED_SLACK = Math.round(MADE_MEASURED / 100);
+/** largest 是构建出来的各位人物的那一小块里最大的一块压缩以后的字节数：同 MADE_MEASURED 差在 MADE_MEASURED_SLACK 以内不说话，差出去了说一句。 */
+export function madeMeasuredProblem(largest: number, measured: number = MADE_MEASURED, slack: number = MADE_MEASURED_SLACK): string | undefined {
+  if (Math.abs(largest - measured) <= slack) return undefined;
+  return `时间轴用的那一份行迹里最大的一小块现在量到 ${withCommas(largest)} 字节，tests/content/budgetRules.ts 的 MADE_MEASURED 记的是 ${withCommas(measured)}（差了 ${withCommas(Math.abs(largest - measured))}，许差 ${withCommas(slack)}）：把 MADE_MEASURED 改成现在量到的数，它上面的那一段话跟着改；上限不跟着动`;
+}
 /**
  * 定格图的沙盘那一块（STILL_ENTRY）压缩以后最大多少字节；过了多少提醒一句。有沙盘栏的页面一打开就去要它（和内容的清单同时要）。
  * 2026-11-28 把它从页面的程序里搬出来、定这个数的时候量到 4,073 字节；上限照页面的程序那一条的规矩定：
@@ -108,6 +119,16 @@ export const MADE_GZIP_WARN = 29_000;
  */
 export const STILL_GZIP_MAX = 6_000;
 export const STILL_GZIP_WARN = 5_500;
+/**
+ * 平着的纸条（另一种题签）的那一块（SLIPS_ENTRY）压缩以后最大多少字节；过了多少提醒一句。写了这一种题签的沙盘才下载
+ *（现在是歌德的全程沙盘：读他的人物页、他每一站的页面的人都要下载它）。它不在哪一座沙盘“要下载的程序”的那一笔合计里，
+ * 2026-12-01 以前也没有自己的上限，只把大小印出来。2026-12-01 小像上了他的沙盘、定这个数的时候量到 5,682 字节
+ *（题签让开小像时“整个重摆是找出来的”那一段就在这一块里）；上限 6,500，提醒的线在它下面五百，同定格图的沙盘那一块。
+ * 到了提醒的线先想它里面什么可以不要，不抬上限。
+ */
+export const SLIPS_MEASURED = 5_682;
+export const SLIPS_GZIP_MAX = 6_500;
+export const SLIPS_GZIP_WARN = 6_000;
 /** 整个 dist/ 最大多少字节：900 MB（发布的地方最多放 1 GB）；过了 500 MB 提醒一句。 */
 export const DIST_MAX_BYTES = 900 * 1024 * 1024;
 export const DIST_WARN_BYTES = 500 * 1024 * 1024;
@@ -489,12 +510,16 @@ export function programReport(sizes: ProgramSizes, distBytes: number): SizeRepor
   return report;
 }
 
-/** 自己有上限的几小块：内容的清单那一块，时间轴的那一块，定格图的沙盘那一块（2026-11-28 添的），一位人物时间轴用的那一份行迹（2026-11-30 添的）。 */
+/**
+ * 自己有上限的几小块：内容的清单那一块，时间轴的那一块，定格图的沙盘那一块（2026-11-28 添的），一位人物时间轴用的那一份行迹（2026-11-30 添的），
+ * 平着的纸条的那一块（2026-12-01 添的）。
+ */
 export const SMALL_CHUNKS = {
   lists: { what: '内容的清单那一块（压缩以后）', max: LISTS_GZIP_MAX, warnAbove: LISTS_GZIP_WARN },
   bar: { what: '时间轴的那一块（压缩以后）', max: BAR_GZIP_MAX, warnAbove: BAR_GZIP_WARN },
   made: { what: '这位人物时间轴用的那一份行迹（压缩以后）', max: MADE_GZIP_MAX, warnAbove: MADE_GZIP_WARN },
   still: { what: '定格图的沙盘那一块（压缩以后）', max: STILL_GZIP_MAX, warnAbove: STILL_GZIP_WARN },
+  slips: { what: '平着的纸条（另一种题签）的那一块（压缩以后）', max: SLIPS_GZIP_MAX, warnAbove: SLIPS_GZIP_WARN },
 } as const;
 
 /**

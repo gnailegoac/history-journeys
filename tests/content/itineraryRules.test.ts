@@ -961,6 +961,38 @@ describe('说不准的要说出来', () => {
     expect(unsureOf(t18)).toBe(t18.unsure);
   });
 
+  it('接的时候，前一条自己已经用句号收了尾的，后面不再添分号（不然读出来是“……。；某地：……”）；没有用句号收尾的照旧用分号隔开——苏轼的那一份里没有一条是句号收尾的，做出来的一个字也不变', () => {
+    // 真的那一份：这一段自己的、接上去的各处的，没有一条以句号收尾；做出来的里面也就没有“。；”，同只用分号接的一样
+    const made = projectItinerary(REAL, FIGURE);
+    for (const item of REAL.stretches) {
+      const pieces = [item.unsure, ...(item.waypoints ?? []).filter((point) => point.unsure?.trim() && doubtCarrier(item, point)).map((point) => point.unsure ?? '')];
+      for (const piece of pieces) expect(piece.endsWith('。'), `${item.id}：${piece}`).toBe(false);
+    }
+    expect(barText(made)).not.toContain('。；');
+    // 这一段自己的以句号收尾：下一条直接接上
+    const copy = copyOf();
+    const t26 = stretch(copy, 't26');
+    const lingbi = t26.waypoints?.find((point) => point.name === '灵璧')?.unsure ?? '';
+    const before = unsureOf(t26);
+    expect(before).toContain(`；灵璧：${lingbi}`);
+    const own = t26.unsure;
+    t26.unsure = `${own}。`;
+    expect(unsureOf(t26)).toBe(before.replace(`${own}；`, `${own}。`));
+    expect(unsureOf(t26)).not.toContain('。；');
+    // 接上去的一处以句号收尾、后面还有一处：也不添；最后一条后面本来就什么也不添
+    const t16 = stretch(copyOf(), 't16');
+    const carried = (t16.waypoints ?? []).filter((point) => point.unsure?.trim() && doubtCarrier(t16, point));
+    expect(carried.length).toBeGreaterThan(1);
+    carried[0].unsure = `${carried[0].unsure}。`;
+    const joined = unsureOf(t16);
+    expect(joined).toContain(`${carried[0].name}：${carried[0].unsure}${carried[1].name}：${carried[1].unsure}`);
+    expect(joined).not.toContain('。；');
+    expect(joined.startsWith(`${t16.unsure}；${carried[0].name}：`)).toBe(true);
+    // 这一段自己的没有写、头一处以句号收尾：前面不多出什么
+    t16.unsure = '';
+    expect(unsureOf(t16).startsWith(`${carried[0].name}：${carried[0].unsure}${carried[1].name}：`)).toBe(true);
+  });
+
   it('各站的年份：时间轴用的那一份里不带（轴上圆点旁边不写年份——八站的哪一种栏上也放不全；目录里每一站已经有它的年份）', () => {
     const made = projectItinerary(REAL, FIGURE) as unknown as Record<string, unknown>;
     expect(made).not.toHaveProperty('stopYears');

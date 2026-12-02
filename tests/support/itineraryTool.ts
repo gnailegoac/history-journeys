@@ -181,11 +181,11 @@ export function doubtCarrier(stretch: ItineraryStretch, point: ItineraryWaypoint
 /**
  * 时间轴用的那一份里，一段的“说不准的”：这一段自己的 unsure，后面接上那几处（doubtCarrier）的 unsure，一条一条用分号隔开。
  * 每一条都是手写的，原样抄；接上去的每一条前面带着那一处的名字和一个冒号（“江陵：查注引作十八日”），不然读的人不知道说的是哪一处的日子。
- * 都没有写的是空的。
+ * 前一条自己已经用句号收了尾的，后面不再添分号（不然读出来是“……。；某地：……”）。都没有写的是空的。
  */
 export function unsureOf(stretch: ItineraryStretch): string {
   const fromPoints = (stretch.waypoints ?? []).filter((point) => doubtCarrier(stretch, point) && (point.unsure ?? '').trim() !== '').map((point) => `${point.name}：${point.unsure}`);
-  return [stretch.unsure, ...fromPoints].filter((written) => written.trim() !== '').join('；');
+  return [stretch.unsure, ...fromPoints].filter((written) => written.trim() !== '').reduce((joined, written) => (joined === '' ? written : `${joined}${joined.endsWith('。') ? '' : '；'}${written}`), '');
 }
 
 /** 第一行括号里也许要写的一个公历月份，史料担保不担保得了。 */

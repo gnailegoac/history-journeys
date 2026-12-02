@@ -162,6 +162,30 @@ export function camerasTooNear(scene: RouteScene, nearestM: number): string[] {
     .map((section) => `${section.heading}：distanceM 写的是 ${section.camera.distanceM}，这座沙盘最近 ${nearestM}`);
 }
 
+// ---------------------------------------------------------------- “再给小像留出地方”的栏上许它不摆的没有点的名字：一座沙盘一张单子
+
+/**
+ * 读者点了“试试立体的沙盘”、按钮下面那一行话留着的时候，那一行话下面再给小像留出 36 像素（带着时间轴的栏才有这种时候）：
+ * 留给题签的那一块又矮了一截。这种栏上验收只查每一条都摆得下（不查引线多长）。有的没有点的名字（一片海、一个国的名字：
+ * 正中摆在写的那个位置上，四周 48 像素以内找不到空就不画）在其中一种栏上实在摆不下：先在场景里给它换位置试；试过了还摆不下的，
+ * 许它在那一种栏的那一节上不摆——点了名记在这张单子上：哪一种栏（栏的名字，不带“，上面多一行说明、再给小像留出地方”），哪一节，哪一条题签。
+ * 验收每一回都把它们连栏、连小节印出来；单子上的每一条要真的摆不下（摆得下了就要从单子上去掉），单子以外的照旧一条也不许少，
+ * 别的栏上这几条照旧要摆出来。键是“人物/route”；表里没有的沙盘一条也不许少。
+ * 歌德的这一座：窗口 768 × 1024 上人物页的栏（768 × 669，带时间轴）——留给题签的那一块只有 321 像素高。
+ *   全程一节的亚得里亚海：沿着这片海从西北到东南试过十八个位置，这一种栏上都摆不下（靠西北的四个还让别的栏上摆不下）。
+ *   罗马一节的教皇国：试过二十六个位置，摆得下的只有紧挨着罗马那一点的八处（罗马东边二十到六十公里；这一节从阿尔卑斯山看到罗马，
+ *   在竖着拿的平板上那是十到二十几个像素）——名字挪到那里，每一种栏上它都贴着罗马的题签和站在罗马的小像，没有挪。
+ */
+export const LEFT_OUT_WITH_HEAD: Readonly<Record<string, readonly { pane: string; section: string; strip: string }[]>> = {
+  'goethe/route': [
+    { pane: '768 × 669，带时间轴', section: '全程', strip: 's-adriatischesmeer' },
+    { pane: '768 × 669，带时间轴', section: '罗马', strip: 's-kirchenstaat' },
+  ],
+};
+
+/** key 这座全程沙盘在“再给小像留出地方”的栏上许它不摆的那几条；表里没有的是空的。table 不写用上面那张表（测试交编出来的表）。 */
+export const leftOutWithHead = (key: string, table: Readonly<Record<string, readonly { pane: string; section: string; strip: string }[]>> = LEFT_OUT_WITH_HEAD): readonly { pane: string; section: string; strip: string }[] => table[key] ?? [];
+
 // ---------------------------------------------------------------- 小像站在线上的一处，离立了题签的地名点最近多近：一座沙盘一个数
 
 /**

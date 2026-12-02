@@ -202,6 +202,59 @@ export function routeFiguresWithoutItinerary(): string[] {
   });
 }
 
+/** content/ 里有全程沙盘的每一位人物（文件夹里有 scenes/route.json），照文件夹名的先后；hasItinerary 是文件夹里有没有 itinerary.json。 */
+export function routeFigures(): { figureId: string; hasItinerary: boolean }[] {
+  return namesIn('content/figures')
+    .filter((name) => !name.includes('.') && namesIn(`content/figures/${name}`).includes('scenes') && namesIn(`content/figures/${name}/scenes`).includes('route.json'))
+    .map((name) => ({ figureId: name, hasItinerary: namesIn(`content/figures/${name}`).includes('itinerary.json') }));
+}
+
+/**
+ * 叫页面把一位人物当成没有行迹的：页面有没有行迹是照内容的清单认的（src/domain/content.ts 的 lacksItinerary：那一小块里列着每位人物的
+ * itinerary.json、itinerary.bar.json），这里把页面取到的那一小块里这位人物的这两项的名字换掉，别的一个字不动——他的全程沙盘、
+ * 他的页面都是真的，只是页面不知道他有行迹。content/ 里有全程沙盘的人物都有行迹的时候（2026-12-01 起），
+ * “没有行迹的人物的页面”靠这个办法还有真的页面可量（Node 里另有编出来的样本守着：tests/unit/page/no-itinerary.test.tsx）。
+ * 交回一个开关：hide(哪一位) 以后打开的页面就不知道他有行迹，hide(null) 以后照常。哪一回真的换到了（seen）也交回去，免得空跑。
+ */
+export async function itineraryHider(page: Page): Promise<{ hide: (figureId: string | null) => void; seen: () => string[] }> {
+  let hidden: string | null = null;
+  const seen: string[] = [];
+  await page.route(/\/contentLists(-[\w-]{8})?\.(js|ts)(\?.*)?$/, async (routed) => {
+    if (hidden === null) {
+      await routed.continue();
+      return;
+    }
+    const response = await routed.fetch();
+    const body = await response.text();
+    const names = [`/content/figures/${hidden}/itinerary.json`, `/content/figures/${hidden}/itinerary.bar.json`];
+    let changed = body;
+    for (const name of names) changed = changed.split(name).join(name.replace(/\.json$/, '.hidden.json'));
+    if (names.every((name) => body.includes(name))) seen.push(hidden);
+    await routed.fulfill({ response, body: changed });
+  });
+  return { hide: (figureId) => void (hidden = figureId), seen: () => [...seen] };
+}
+
+/**
+ * 叫首页把一位人物的卡片当成合着的（点不进去）：首页的沙盘栏里摆的是头一位可以点进去的人物的全程沙盘，排在前面的那一位合上了，
+ * 摆的就是后面那一位的——用来到真的首页上看“摆着另一位人物的全程沙盘和时间轴”的样子，content/ 里的卡片一个字不动。
+ * 换的是页面取到的卡片那一小块（content/figures/index.json 打包成的）里这位人物的 available：构建出来的是 available:!0，开发服务上是 "available": true。
+ * 没有换到（那一小块里没有这位人物开着的卡片）就停下，不空跑。
+ */
+export async function closeCardOf(page: Page, figureId: string): Promise<void> {
+  await page.route(/\/(figures(-[\w-]{8})?\.js|figures\/index\.json)(\?.*)?$/, async (routed) => {
+    const response = await routed.fetch();
+    const body = await response.text();
+    const built = new RegExp(`(id:\\s*[\`'"]${figureId}[\`'"][^{}]*?available:\\s*)!0`);
+    const plain = new RegExp(`("id":\\s*"${figureId}"[^{}]*?"available":\\s*)true`);
+    let changed: string | null = null;
+    if (built.test(body)) changed = body.replace(built, '$1!1');
+    else if (plain.test(body)) changed = body.replace(plain, '$1false');
+    if (changed === null) throw new Error(`卡片那一小块里没有找到 ${figureId} 开着的卡片：首页上合不上它`);
+    await routed.fulfill({ response, body: changed });
+  });
+}
+
 /**
  * content/ 里每一座站点沙盘：哪位人物、哪一站、它的场景。照人物的文件夹名、再照 figure.json 里各站的先后。
  * 不用打开页面（测试的名字要在打开页面以前定下来）：给“每一座沙盘各在浏览器里起一遍”的测试用。

@@ -75,6 +75,20 @@ export const FALLBACK_OK: Readonly<Record<string, string>> = {};
  */
 export const PRESSED_SOURCES: readonly string[] = ['src/ui/sourcesText.ts', 'src/timebar/barNoteText.ts'];
 
+/**
+ * 界面的程序里，只有某一种纪日的行迹的时间轴才印的固定的字写在这几个文件里：文件 → 纪日（做出来的那一份行迹的 dating）。
+ * 这几个文件里的字不算框架的字（不进每位读者一打开网站就下载的那两个文件），也不归别的人物：数字的时候，文件里英文字母、数字、
+ * 半角符号以外的字（注释不算）归做出来的那一份行迹是这种纪日的每一位人物的时间轴——黑体一份，同别的黑体的字一样在他头一组宋体里也有一份。
+ * 这样的人物一位也没有的时候，这些字哪个文件里都没有。现在只有公历的第一行过第一个生日以前的“不满”。
+ * 列在这里的文件里只许写那一种时间轴上才看得见的字：别处也看得见的字写在这里，别处它就落到设备自带的字上（tests/e2e/fonts.spec.ts 会发现）。
+ */
+export const DATED_SOURCES: Readonly<Record<string, string>> = { 'src/timebar/barGregorianText.ts': 'gregorian' };
+
+/** 一段程序里英文字母、数字、半角符号以外的字（注释先去掉）：DATED_SOURCES 里的文件照这个数。 */
+export function wordsOnly(code: string): string {
+  return [...stripComments(code)].filter((ch) => (ch.codePointAt(0) ?? 0) > 0x7e).join('');
+}
+
 /** 用楷体排的字里不能有的：弯引号在这套楷体里只有三分之一个字宽。 */
 export const KAI_FORBIDDEN = '“”‘’';
 
@@ -364,7 +378,7 @@ export interface FontPlan {
  */
 export function planFonts(
   site: SiteText,
-  options: { splitByStop?: boolean; fallbackOk?: Readonly<Record<string, string>>; pressedSources?: readonly string[]; labelKindOf?: (style: string | undefined) => LabelKind } = {},
+  options: { splitByStop?: boolean; fallbackOk?: Readonly<Record<string, string>>; pressedSources?: readonly string[]; labelKindOf?: (style: string | undefined) => LabelKind; datedSources?: Readonly<Record<string, string>> } = {},
 ): FontPlan {
   const splitByStop = options.splitByStop ?? false;
   const fallbackOk = options.fallbackOk ?? FALLBACK_OK;
@@ -389,7 +403,7 @@ export function planFonts(
     }
   };
   // 把网站走一遍，每一处的字放进它的篮子（在网站的哪一块上，这里用不着：按范围分文件的那一头才看，见 pageTexts）
-  walkSite(site, { pressedSources, labelKindOf }, put);
+  walkSite(site, { pressedSources, labelKindOf, datedSources: options.datedSources }, put);
   // 有正文或者有沙盘的站，照走到的先后
   const stopIds: string[] = [];
   for (const { stops } of site.figures) for (const { id } of stops) if (!stopIds.includes(id)) stopIds.push(id);
@@ -501,10 +515,12 @@ export type SitePart =
  */
 export function walkSite(
   site: SiteText,
-  options: { pressedSources: readonly string[]; labelKindOf: (style: string | undefined) => LabelKind },
+  options: { pressedSources: readonly string[]; labelKindOf: (style: string | undefined) => LabelKind; datedSources?: Readonly<Record<string, string>> },
   emit: (basket: string, label: string, text: string | undefined | null, part: SitePart) => void,
 ): void {
   const { pressedSources, labelKindOf } = options;
+  /** 只有某一种纪日的时间轴才印的字写在哪几个文件里（不写就照 DATED_SOURCES）。 */
+  const datedSources = options.datedSources ?? DATED_SOURCES;
   /** 现在走到网站的哪一块了。 */
   let part: SitePart = { at: 'fixed' };
   const put = (basket: string, label: string, text: string | undefined | null): void => emit(basket, label, text, part);
@@ -539,6 +555,8 @@ export function walkSite(
 
   // ---- 界面：程序里原样写着的每一个字（注释不算），index.html 里的字，英文字母、数字和半角的符号
   for (const [path, text] of Object.entries(site.sources)) {
+    // 只有某一种纪日的时间轴才印的字（DATED_SOURCES）不在这里数：下面走到那种纪日的人物的时间轴时才数，归他
+    if (Object.hasOwn(datedSources, path)) continue;
     part = { at: 'program', path };
     const code = path.endsWith('.html') ? text.replace(/<!--[\s\S]*?-->/g, '') : text;
     // 字要点了才看得见的文件（“来源”页上的话）：算作点开才看得见的。着色器的注释不算（见 SHADER_DIRS）
@@ -655,6 +673,14 @@ export function walkSite(
       }
       for (const stretch of bar.stretches) more('common', where, stretch.unsure);
       for (const stretch of bar.stretches) for (const name of stretch.spot?.slice(2) ?? []) labelOn(route)('common', `${page}（小像旁边立出的名字）`, name as string);
+      // 他站在一个地名点上、眼前的画面里没有它的题签的时候，旁边立出的是做出来的那一份里这一段带着的名字（name）：也是题签
+      for (const stretch of bar.stretches) labelOn(route)('common', `${page}（小像旁边立出的名字）`, stretch.name);
+      // 这位人物自己写的“图例”里的句子（legend）：点开“图例”才看得见
+      for (const sentence of Object.values(bar.legend ?? {})) more('common', `${page}（时间轴的图例）`, sentence);
+      // 只有这一种纪日的时间轴才印的固定的字（DATED_SOURCES 里的文件）：第一行上的，黑体
+      for (const [path, dating] of Object.entries(datedSources)) {
+        if (bar.dating === dating && site.sources[path] !== undefined) sans('common', `${where}（${path}）`, wordsOnly(site.sources[path]));
+      }
     }
 
     // ---- 行迹的出处：全程沙盘的凭据最后的一段（一条出处、读了它的什么），点开才看得见
@@ -1245,6 +1271,8 @@ export interface ScopeOptions {
   pressedSources?: readonly string[];
   pressedScopes?: Readonly<Record<string, 'sources' | 'bar'>>;
   labelKindOf?: (style: string | undefined) => LabelKind;
+  /** 只有某一种纪日的时间轴才印的字写在哪几个文件里（不写就照 DATED_SOURCES）。 */
+  datedSources?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -1283,7 +1311,7 @@ export function pageTexts(site: SiteText, options: ScopeOptions = {}): SiteTexts
     if (part.at === 'stop') return `stop|${part.figure}|${part.stop}`;
     return `${part.at}|${part.figure}`;
   };
-  walkSite(site, { pressedSources, labelKindOf }, (basket, label, text, part) => {
+  walkSite(site, { pressedSources, labelKindOf, datedSources: options.datedSources }, (basket, label, text, part) => {
     if (text === undefined || text === null) return;
     const group = basket.startsWith('first:') ? 'first' : basket.startsWith('more:') ? 'more' : basket;
     const key = `${group}|${blockOf(part)}`;

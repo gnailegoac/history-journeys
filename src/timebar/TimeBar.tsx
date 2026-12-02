@@ -33,7 +33,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import type { ItineraryBar } from '../domain/itinerary';
 import type { BarProps, PiecePlace, StopStageView } from '../stage/types';
 import { BarNote } from './BarNote';
-import { awayBands, barDiscs, barTicks, groupSpans, labelledTicks, squeezed, THIN_BLOCK_PX, unitsAt } from './barScale';
+import { awayBands, barDiscs, barTicks, drawnTicks, groupSpans, labelledTicks, squeezed, THIN_BLOCK_PX, unitsAt } from './barScale';
 import type { BarBlock } from './barScale';
 import { BAR_KEYS, barControl } from './barState';
 import type { BarControl, BarKey, PaneReport } from './barState';
@@ -242,7 +242,8 @@ function Bar({ bar, table, start, marks, slot, onGoal }: Props) {
   // 只在他住在这一站的一段上有
   const mark = stretch.group && (table.scene.roads?.stopShows !== 'stop-years' || stretch.look === 'stop') ? marks?.[stretch.group] : undefined;
   const px = box ? box.track / scale.total : 0;
-  const ticks = barTicks(bar, scale);
+  // 刻度：离前面画了的一道不超过 2 像素的不画（下面写年份的也从画出来的这几道里取）
+  const ticks = drawnTicks(barTicks(bar, scale), px);
   // 一截一截（一站讲的年月可以分成几截）：一截一道线，圆点照 barDiscs 摆。同一站的两截各有各的 key（照先后的号）
   const runs = groupSpans(scale);
   // 行迹自己带的几样（docs/data-spec.md“时间轴照做出来的那一份做什么”）：轴是不是那一种带浅色带子的画法

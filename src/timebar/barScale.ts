@@ -124,6 +124,24 @@ export function barTicks(bar: Pick<ItineraryBar, 'years'>, scale: BarScale): Bar
   return dated.filter((row, i) => i === 0 || (row[0] % 10 === 0 && row[0] !== dated[i - 1][0])).map((row) => ({ year: row[0], u: unitsAt(scale, row[2]) }));
 }
 
+/** 两道刻度至少隔得比这么远（像素）才都画：离前面画了的那一道不超过这么远的一道不画。 */
+export const TICK_GAP_PX = 2;
+
+/**
+ * 哪几道刻度画出来：头一道总画；后面的，离前面画了的那一道不超过 TICK_GAP_PX 像素的不画（两道细线挨着，看上去是一道粗的）。
+ * 公历的行迹最前面的一道是出生那一天，下一道是下一个整十的年份的 1 月 1 日：生在 1749 年 8 月的人，这两道哪一种栏上都只隔半个像素上下。
+ * 苏轼的轴上最挨近的两道（1037、1040）在最窄的一种栏上也隔三个多像素，轴窄到 277 像素以下才挨到 2 像素：平板和电脑的栏上画的同原来一道不差
+ *（tests/unit/bar-scale.test.ts 一个像素一个像素地查着）。pxPerUnit 是一个单位多少像素。
+ */
+export function drawnTicks(ticks: readonly BarTick[], pxPerUnit: number): BarTick[] {
+  const out: BarTick[] = [];
+  for (const tick of ticks) {
+    const last = out[out.length - 1];
+    if (!last || (tick.u - last.u) * pxPerUnit > TICK_GAP_PX) out.push(tick);
+  }
+  return out;
+}
+
 /** 哪几道刻度下面写年份：头一道总写；后面的，离上一个写了的不到 YEAR_GAP_PX 像素就不写。pxPerUnit 是一个单位多少像素。 */
 export function labelledTicks(ticks: readonly BarTick[], pxPerUnit: number): BarTick[] {
   const out: BarTick[] = [];

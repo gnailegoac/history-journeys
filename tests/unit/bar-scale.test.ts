@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ItineraryBar } from '../../src/domain/itinerary';
-import { DISC_PX, OTHER_MIN_UNITS, ROAD_UNITS, SQUEEZE_MIN_PX, STAY_MIN_UNITS, YEAR_GAP_PX, barScale, barTicks, blockUnits, dayAt, discAt, groupSpans, labelledTicks, squeezed, unitsAt } from '../../src/timebar/barScale';
+import { DISC_PX, OTHER_MIN_UNITS, ROAD_UNITS, SQUEEZE_MIN_PX, STAY_MIN_UNITS, TICK_GAP_PX, YEAR_GAP_PX, barScale, barTicks, blockUnits, dayAt, discAt, drawnTicks, groupSpans, labelledTicks, squeezed, unitsAt } from '../../src/timebar/barScale';
 import { HOME_PANES, STANDARD_PANES } from '../stage/support/standardPanes';
 import { STRIP_NARROW_BELOW_PX } from '../stage/support/stripSizes';
 import { readBytes } from '../support/readBytes';
@@ -176,6 +176,26 @@ describe('时间轴的刻度（照苏轼的行迹 su-shi/itinerary.bar.json）',
     // 编的一条：隔 39.9 像素的不写，隔 40 的写
     const made = [0, 39.9, 80, 119, 121].map((u, i) => ({ year: 1000 + i, u }));
     expect(labelledTicks(made, 1).map((tick) => tick.year)).toEqual([1000, 1002, 1004]);
+  });
+
+  it('离前面画了的一道不超过 2 像素的刻度不画；苏轼的轴上没有挨得这么近的两道——量过的每一种栏、从 280 到 1,400 像素一个像素一个像素的轴宽上，画出来的同原来一道不差', () => {
+    expect(TICK_GAP_PX).toBe(2);
+    // 编的一条：头一道总画；隔 2 像素整的不画，隔 2.01 的画；比的是前面画了的那一道，不是前面没画的那一道
+    const made = [0, 2, 3.9, 4.02, 6.03, 6.5, 100].map((u, i) => ({ year: 1000 + i, u }));
+    expect(drawnTicks(made, 1).map((tick) => tick.year)).toEqual([1000, 1002, 1004, 1006]);
+    expect(drawnTicks(made, 0.5).map((tick) => tick.year)).toEqual([1000, 1003, 1006]);
+    expect(drawnTicks([], 1)).toEqual([]);
+    // 苏轼的：每一道都画
+    const ticks = barTicks(bar, scale);
+    // 最挨近的两道在最窄的一种栏上隔多远，印出来
+    const gaps = ticks.slice(1).map((tick, i) => tick.u - ticks[i].u);
+    const least = Math.min(...gaps);
+    console.log(`苏轼的轴上最挨近的两道刻度（${ticks[gaps.indexOf(least)].year} 和 ${ticks[gaps.indexOf(least) + 1].year}）：最窄的一种栏（轴 ${NARROWEST} 像素）上隔 ${((least * NARROWEST) / scale.total).toFixed(1)} 像素；轴宽到 ${Math.ceil((TICK_GAP_PX * scale.total) / least)} 像素以下才会挨到 2 像素`);
+    for (const pane of PANES) expect(drawnTicks(ticks, pane.track / scale.total), pane.name).toEqual(ticks);
+    for (let track = 280; track <= 1400; track++) expect(drawnTicks(ticks, track / scale.total).length, `轴 ${track} 像素`).toBe(ticks.length);
+    // 量过的最窄的一种栏上轴有 526 像素；设了“减少动态效果”、轴的两头多了两个按钮的也有三百多。轴窄到 276 像素（哪一种平板和电脑的栏都没有这么窄）1040 年的那一道才不画
+    expect(NARROWEST).toBeGreaterThan(280 + 200);
+    expect(drawnTicks(ticks, 276 / scale.total).map((tick) => tick.year)).toEqual(ticks.map((tick) => tick.year).filter((year) => year !== 1040));
   });
 
   it('说这条轴不匀的记号：住下来的格子够 10 像素宽的都有两道斜线，路上的、没有他的格子没有；不到 10 像素的不画——两道斜线不顶着格子的边', () => {

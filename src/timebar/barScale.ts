@@ -142,12 +142,20 @@ export function drawnTicks(ticks: readonly BarTick[], pxPerUnit: number): BarTic
   return out;
 }
 
-/** 哪几道刻度下面写年份：头一道总写；后面的，离上一个写了的不到 YEAR_GAP_PX 像素就不写。pxPerUnit 是一个单位多少像素。 */
+/** 一个年份的数字算多宽（像素）：四个黑体的数字、14 像素的字，留着小数摆是 31.9，每个字取整像素摆是 32。 */
+export const YEAR_NUMERAL_PX = 32;
+
+/**
+ * 哪几道刻度下面写年份：头一道总写；后面的，离上一个写了的不到 YEAR_GAP_PX 像素就不写。
+ * 头一个年份是从它那一道刻度往右写的（不往轴的左头外面探，src/styles/timebar.css 的 .bar-year.is-first），后面的都正对着自己那一道：
+ * 紧跟着头一个写的那一个所以要多隔半个数字的宽（YEAR_GAP_PX + YEAR_NUMERAL_PX ÷ 2，56 像素）——两个正对着刻度的数字之间最少空着
+ * 40 − 32 = 8 像素，头两个之间也不比这个少（原来隔 40 到 48 像素的时候它们是叠着的）。pxPerUnit 是一个单位多少像素。
+ */
 export function labelledTicks(ticks: readonly BarTick[], pxPerUnit: number): BarTick[] {
   const out: BarTick[] = [];
   for (const tick of ticks) {
     const last = out[out.length - 1];
-    if (!last || (tick.u - last.u) * pxPerUnit >= YEAR_GAP_PX) out.push(tick);
+    if (!last || (tick.u - last.u) * pxPerUnit >= YEAR_GAP_PX + (out.length === 1 ? YEAR_NUMERAL_PX / 2 : 0)) out.push(tick);
   }
   return out;
 }

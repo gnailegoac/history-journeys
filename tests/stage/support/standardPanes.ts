@@ -118,6 +118,52 @@ export const ROUTE_HOME_PANES: readonly StandardPane[] = [withBar(HOME_PANES[0])
 /** 别的竖着拿的平板上人物页的沙盘栏。 */
 export const ROUTE_UPRIGHT_PANES: readonly StandardPane[] = UPRIGHT_PANES.map(withBar);
 
+// ---------------------------------------------------------------- 栏上边的那一排按钮
+//
+// 沙盘栏上边浮着一排按钮（src/ui/StagePane.tsx 的 .stage-controls）：左边是“古名／今名”的开关，挨着它一个按钮（摆着立体的沙盘时是
+// “回到全程”；时间轴把全程沙盘带到一站的那一节以后是“回到这一段”，五个字，最宽），沙盘在上的版面上右边还有“收起沙盘”。
+// 小像站到它们后面就看不见了：行迹的工具算“这一节装不装得下他”的时候要躲开它们（tests/support/itineraryViews.ts 的 holds）。
+// 各占哪一块是在页面上量出来的，只在这里写一次：tests/e2e/pane-boxes.spec.ts 到带着时间轴的每一种栏上再量一遍，量到的每一条边同这里的差不出
+// CONTROL_MARGIN_PX；照它算的时候每一块四边再各多算这么多（量到的数带着小数；发布流程的浏览器每个字取整像素摆，按钮可以宽出一点）。
+
+/** 按钮那一排上的一样东西占的方块（像素，从放画面的那一块的左上角量——沙盘程序拿到的画面、小像在画面上的位置，都是从这个角量的）。 */
+export interface ControlBox {
+  /** 哪一样：names 是“古名／今名”的开关，reset 是它旁边的那个按钮，fold 是“收起沙盘”。 */
+  name: 'names' | 'reset' | 'fold';
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** 照这几块算小像是不是站在按钮后面的时候，每一块四边各多算这么多像素；页面上量到的每一条边同写下来的也差不出这么多。 */
+export const CONTROL_MARGIN_PX = 2;
+
+/** 那一排离画面的左边、上边（“收起沙盘”离右边）多远：左右排的版面，沙盘在上的版面。每一样都这么高。 */
+const CONTROLS_EDGE_PX = { wide: 16, stacked: 8 } as const;
+const CONTROL_HIGH_PX = 46;
+/** 量到的宽：“古名／今名”的开关；它旁边的按钮写着“回到这一段”的时候（写“回到全程”的时候是 88.4）；“收起沙盘”。开关和按钮之间隔 8 像素。 */
+const NAMES_WIDE_PX = 139.91;
+const RESET_WIDE_PX = 104;
+const FOLD_WIDE_PX = 88.41;
+const CONTROLS_GAP_PX = 8;
+
+/**
+ * 这种栏上那一排按钮各占哪一块（量到的原数，没有多算）。左右排的版面（窗口有 960 像素以上宽，而且横着）上没有“收起沙盘”；
+ * 沙盘在上的版面上它贴着右边。中间那个按钮照它在小像停着的时候会写的最宽的字算。
+ */
+export function topRowBoxes(pane: Pick<StandardPane, 'window' | 'size'>): ControlBox[] {
+  const sideBySide = pane.window.width >= 960 && pane.window.width > pane.window.height;
+  const edge = sideBySide ? CONTROLS_EDGE_PX.wide : CONTROLS_EDGE_PX.stacked;
+  const row = { y0: edge, y1: edge + CONTROL_HIGH_PX };
+  const boxes: ControlBox[] = [
+    { name: 'names', x0: edge, x1: edge + NAMES_WIDE_PX, ...row },
+    { name: 'reset', x0: edge + NAMES_WIDE_PX + CONTROLS_GAP_PX, x1: edge + NAMES_WIDE_PX + CONTROLS_GAP_PX + RESET_WIDE_PX, ...row },
+  ];
+  if (!sideBySide) boxes.push({ name: 'fold', x0: engineSize(pane).width - edge - FOLD_WIDE_PX, x1: engineSize(pane).width - edge, ...row });
+  return boxes;
+}
+
 /** 带着时间轴的栏，按钮下面多一行话的时候上面留多少：和不带时间轴的那一种一样（栏的名字 → 上面留多少）。 */
 export const ROUTE_NOTICE_ROW_TOP: Readonly<Record<string, number>> = Object.fromEntries(
   [...STANDARD_PANES, ...UPRIGHT_PANES].map((pane) => [withBar(pane).name, NOTICE_ROW_TOP[pane.name]] as const),

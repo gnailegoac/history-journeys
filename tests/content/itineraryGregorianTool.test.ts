@@ -489,7 +489,8 @@ describe('时间轴用的那一份：工具照镜头和地面算的 wide、playI
     expect(VIEWS.holds('chou', places[0])).toBe(true);
     // 沙盘上没有的地方算装不下
     expect(VIEWS.holds('zi', { on: 'place', place: 'no-such-place' })).toBe(false);
-    // “装得下”说的是脚在沙盘的那一块里——四边留出来的空以内：出了左边、右边，在按钮那一排上面，落到时间轴底下，都不算；正在边上的算
+    // “装得下”的头一样说的是脚在沙盘的那一块里——四边留出来的空以内：出了左边、右边，在按钮那一排上面，落到时间轴底下，都不算；正在边上的算
+    //（第二样是他画出来的那一块不碰着栏上边那一排按钮里的哪一样：tests/stage/piece-tables.test.ts 照编出来的栏和位置查；这一份编出来的行迹里没有碰着的）
     for (const pane of BAR_PANES) {
       const [left, right, top, bottom] = [pane.insets.left, pane.size.width - pane.insets.right, pane.insets.top, pane.size.height - pane.insets.bottom];
       const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };

@@ -10,7 +10,9 @@
 //       小像在沙盘的读数里（站着的时候正在那个地名点上，三十像素上下高）；照页面上量到的方块：有点的题签没有一条压着他占的那一块，
 //       他脚下那个地名点自己的题签摆着，头一天和站在一站自己的地名点上的时候什么题签也不压着他本人（让出半个像素：摆法拿到的题签大小是
 //       整像素，画出来的方块差零点几）。不拿页面上摆出来的同 Node 里摆的比：发布流程的浏览器量题签是照整像素的。
-//       古名、今名换一下，他旁边立的名字跟着换；“播放”按得动、“暂停”停得住。
+//       古名、今名换一下，他旁边立的名字跟着换；“播放”按得动、“暂停”停得住。每一处还问页面：他的头、腰、脚三处最上面是不是栏上边那一排按钮里的一样。
+//   四、真的沙盘，横着、竖着拿的平板：原来他站在按钮后面的三段和另外三段（做出来的那一份里都写着 wide），停在那里看的是全程，按钮不压着他。
+//   五、只放图片：原来头两个年份叠着的四种窗口上（歌德的三种，苏轼的一种），照页面上量到的数字自己的方块，年份之间都隔得开。
 // 等的都是结果（expect.poll），等沙盘停下来看的是沙盘程序自己数的帧数（地址里带 ?debug=1 才有读数），不数画了几帧、不限定多少毫秒以内。
 // 没有显卡的机器上、发布流程的软件渲染里都要过。只认 Chromium。
 
@@ -466,6 +468,30 @@ test.describe('歌德的时间轴和小像', () => {
     return him;
   }
 
+  /**
+   * 小像的头、腰、脚三处，页面上最上面的东西里有没有栏上边那一排按钮（.stage-controls）里的一样：问页面那一点上从上到下叠着什么
+   *（elementsFromPoint），画布上面的各样里在那一排里的，说出来是哪一处、哪一样。读数里没有小像是 null。
+   */
+  const controlsOnHim = (page: Page): Promise<string[] | null> =>
+    page.evaluate(() => {
+      const read = (window as Window & { __stageReadout?: () => { piece?: { px: { x: number; y: number; h: number } } | null } }).__stageReadout?.();
+      const canvas = document.querySelector('.stage-host canvas');
+      const piece = read?.piece;
+      if (!piece || !canvas) return null;
+      const box = canvas.getBoundingClientRect();
+      const out: string[] = [];
+      for (const [name, dy] of [
+        ['头', 2 - piece.px.h],
+        ['腰', -piece.px.h / 2],
+        ['脚', -2],
+      ] as const) {
+        const stack = document.elementsFromPoint(box.left + piece.px.x, box.top + piece.px.y + dy);
+        const at = stack.indexOf(canvas);
+        for (const el of at < 0 ? stack : stack.slice(0, at)) if (el.closest('.stage-controls')) out.push(`${name}：${(el.textContent ?? '').trim() || el.className}`);
+      }
+      return out;
+    });
+
   /** 要看的各处：第几段，往里走几下（一下是这一段的八分之一），是什么。照先后。 */
   const STATES = (() => {
     const list: { index: number; arrows: number; what: 'first' | 'home' | 'road' | 'named' | 'wide' }[] = [{ index: 0, arrows: 0, what: 'first' }];
@@ -514,6 +540,8 @@ test.describe('歌德的时间轴和小像', () => {
         const own = standing !== undefined ? stripOf(heading, standing) : undefined;
         const seen = await tableAtRest(page, where);
         const him = checkLine(seen, where, { own, strict: state.what === 'first' || state.what === 'home' });
+        // 他不在栏上边那一排按钮的后面（问页面：他的头、腰、脚三处最上面是什么）
+        expect(await controlsOnHim(page), `${where}：栏上边那一排按钮压着他`).toEqual([]);
         if (standing !== undefined) {
           // 站着的一段：小像正在那个地名点上（平面上的位置就是那个点）
           const place = route.places.find((one) => one.id === standing)!;
@@ -565,4 +593,129 @@ test.describe('歌德的时间轴和小像', () => {
       expect(problems).toEqual([]);
     });
   }
+
+  // ---------------------------------------------------------------- 他不站在按钮后面
+  //
+  // 2026-12-02 以前工具算“这一节装不装得下他”只问脚：t023（回埃姆斯的路上，法兰克福那一节）在竖着拿的平板上他只露出下摆，
+  // 横着拿的平板上 t023、t127（在皮尔蒙特）、t128 他的头在按钮后面。现在他画出来的那一块碰着按钮的各段也写 wide、看全程。
+  // 这里到真的页面上、那两种窗口上看那三段，和另外三段（也是因为按钮才写 wide 的）。
+
+  /** 原来他站在按钮后面的三段，和另外挑的三段：都是只因为按钮才写着 wide 的。 */
+  const BEHIND = ['t022', 't023', 't069', 't099', 't127', 't128'];
+
+  for (const window of [
+    { width: 1024, height: 768 },
+    { width: 768, height: 1024 },
+  ]) {
+    test(`真的沙盘（完整的一档），窗口 ${window.width} × ${window.height}：原来他站在栏上边那一排按钮后面的三段（t023、t127、t128）和另外三段（t022、t069、t099）——做出来的那一份里这六段都写着 wide，时间轴停在它们起头的时候看的是全程；小像在沙盘的读数里，他的头、腰、脚三处页面上最上面的都不是那一排按钮里的哪一样`, async ({ page }) => {
+      test.setTimeout(600_000);
+      const indexes = BEHIND.map((id) => bar.stretches.findIndex((stretch) => stretch.id === id));
+      expect(indexes.every((index) => index > 0), '这六段都在做出来的那一份里').toBe(true);
+      for (const index of indexes) expect(bar.stretches[index].wide, `${bar.stretches[index].id} 写着 wide`).toBe(true);
+      await page.setViewportSize(window);
+      const problems = watchProblems(page);
+      await page.goto(realUrl(`#/${FIGURE}`, 'full', '&debug=1'));
+      await needWebGL2(page);
+      const pane = stagePane(page);
+      await expect(pane).toHaveAttribute('data-stage-level', 'route', { timeout: READY_MS });
+      await expectRealTable(page, 'full', READY_MS);
+      await expect(page.locator('.stage-bar .bar-axis svg')).toHaveCount(1, { timeout: SECTION_MS });
+      await expect(page.locator('.stage-bar .bar-label')).toHaveText(bar.first.label);
+      // 那一排按钮在：开关和它旁边的按钮（沙盘在上的窗口上还有“收起沙盘”）
+      await expect(pane.locator('.stage-controls .names-switch')).toHaveCount(1);
+      await expect(pane.locator('.stage-controls .stage-reset')).toHaveCount(1);
+      const lines: string[] = [];
+      await page.locator('.stage-bar .bar-track').focus();
+      let at = 0;
+      for (const index of indexes) {
+        const stretch = bar.stretches[index];
+        const where = `${window.width} × ${window.height}，${stretch.id}（${stretch.label}）`;
+        for (; at < index; at++) await page.keyboard.press('PageUp');
+        await expect(page.locator('.stage-bar .bar-known'), where).toHaveText(stretch.says);
+        await expect(pane, `${where}：看的是全程`).toHaveAttribute('data-stage-section', WHOLE, { timeout: SECTION_MS });
+        await expectRealTable(page, 'full', READY_MS);
+        const seen = await tableAtRest(page, where);
+        expect(seen.him, `${where}：沙盘的读数里要有小像`).not.toBeNull();
+        expect(await controlsOnHim(page), `${where}：栏上边那一排按钮压着他`).toEqual([]);
+        lines.push(`  ${where}：看“${WHOLE}”，小像 ${seen.him?.h.toFixed(1)} 像素高，头、腰、脚三处最上面都不是按钮`);
+      }
+      console.log(`歌德的小像不站在按钮后面（真的沙盘，完整的一档）：\n${lines.join('\n')}`);
+      expect(problems).toEqual([]);
+    });
+  }
+
+  // ---------------------------------------------------------------- 轴下面的年份
+  //
+  // 头两个年份的数字原来在这几种窗口上是叠着的（歌德的“1749”“1770”，苏轼的“1037”“1050”）：紧跟着头一个写的那一个现在要多隔半个数字的宽
+  //（src/timebar/barScale.ts 的 labelledTicks；tests/unit/bar-scale.test.ts 照两份行迹一个像素一个像素的轴宽查着）。这里到页面上量数字自己的方块。
+  // 只放图片的那一档就有时间轴，不靠 WebGL。量的都是页面上的方块，不拿去同算出来的宽比：只查“不叠着、隔得开”，
+  // 和一个数字不比规矩里算的宽（规矩里取的是两种摆字的办法里宽的那一个：32 像素）。
+
+  test('轴下面的年份（只放图片，不靠 WebGL）：歌德的人物页 1536 × 864、1600 × 900、1024 × 1366，苏轼的人物页 1920 × 1080——原来头两个年份叠着的四种窗口上，照页面上量到的数字自己的方块，哪两个年份之间都空着 7 像素以上，一个数字不超过 32 像素半宽；写出来的就是那个函数给的那几个（歌德的没有“1770”，苏轼的没有“1050”）', async ({ page }) => {
+    test.setTimeout(300_000);
+    const problems = watchProblems(page);
+    const lines: string[] = [];
+    for (const [figureId, window, gone] of [
+      [FIGURE, { width: 1536, height: 864 }, '1770'],
+      [FIGURE, { width: 1600, height: 900 }, '1770'],
+      [FIGURE, { width: 1024, height: 1366 }, '1770'],
+      ['su-shi', { width: 1920, height: 1080 }, '1050'],
+    ] as const) {
+      const where = `${figureId} ${window.width} × ${window.height}`;
+      const made = figureId === FIGURE ? bar : readJson<ItineraryBar>(`content/figures/${figureId}/itinerary.bar.json`);
+      const madeScale = barScale(made);
+      await page.goto('about:blank');
+      await page.setViewportSize(window);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await page.goto(`/?tier=still#/${figureId}`);
+      await expect(stagePane(page), where).toHaveAttribute('data-stage-picture', 'still', { timeout: SECTION_MS });
+      await expect(page.locator('.bar-axis svg'), where).toHaveCount(1, { timeout: SECTION_MS });
+      await fontsReady(page);
+      /** 轴画出来多宽，每一个年份写的是什么、数字自己的方块从哪到哪（从轴的左头量）。 */
+      const read = (): Promise<{ axis: number; years: { text: string; left: number; right: number }[] }> =>
+        page.evaluate(() => {
+          const line = document.querySelector('.bar-axis') as HTMLElement;
+          const axis = line.getBoundingClientRect();
+          return {
+            // 程序照它算一个单位多少像素的那个宽（整数）
+            axis: line.clientWidth,
+            years: [...document.querySelectorAll('.bar-track .bar-year')].map((el) => {
+              const range = document.createRange();
+              range.selectNodeContents(el);
+              const box = range.getBoundingClientRect();
+              return { text: el.textContent ?? '', left: box.left - axis.left, right: box.right - axis.left };
+            }),
+          };
+        });
+      // 量到连着两回一样才算数（刚打开、字体刚到的时候轴还在变宽）
+      let seen = await read();
+      let last = '';
+      await expect
+        .poll(
+          async () => {
+            seen = await read();
+            const now = JSON.stringify(seen);
+            const same = now === last;
+            last = now;
+            return same && seen.years.length > 0;
+          },
+          { message: `${where}：年份一直在变`, timeout: SECTION_MS, intervals: [200] },
+        )
+        .toBe(true);
+      // 写出来的就是那个函数照这么宽的轴给的那几个；原来叠着的那一个不写了
+      const px = seen.axis / madeScale.total;
+      const wanted = labelledTicks(drawnTicks(barTicks(made, madeScale), px), px).map((tick) => String(tick.year));
+      expect(seen.years.map((year) => year.text), where).toEqual(wanted);
+      expect(wanted, where).not.toContain(gone);
+      // 数字自己的方块：一个不超过 32 像素半宽，哪两个之间都空着 7 像素以上（规矩是 8，量到的差零点几）
+      for (const year of seen.years) expect(year.right - year.left, `${where}：“${year.text}”多宽`).toBeLessThanOrEqual(32.5);
+      const gaps = seen.years.slice(1).map((year, i) => year.left - seen.years[i].right);
+      gaps.forEach((gap, i) => expect(gap, `${where}：“${seen.years[i].text}”和“${seen.years[i + 1].text}”之间`).toBeGreaterThan(7));
+      // 头一个从轴的左头写起，不往左探
+      expect(seen.years[0].left, `${where}：头一个年份`).toBeGreaterThan(-0.5);
+      lines.push(`  ${where}：轴 ${seen.axis} 像素，年份 ${seen.years.map((year) => year.text).join(' ')}；最挤的两个之间空 ${Math.min(...gaps).toFixed(2)} 像素，最宽的数字 ${Math.max(...seen.years.map((year) => year.right - year.left)).toFixed(2)} 像素`);
+    }
+    console.log(`轴下面的年份（页面上量到的数字自己的方块）：\n${lines.join('\n')}`);
+    expect(problems).toEqual([]);
+  });
 });

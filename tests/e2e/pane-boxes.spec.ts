@@ -21,7 +21,7 @@
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { BAR_BAND_PX, NOTICE_HEAD_PX, NOTICE_ROW_TOP, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, STANDARD_PANES, UPRIGHT_PANES, engineSize } from '../stage/support/standardPanes';
+import { BAR_BAND_PX, CONTROL_MARGIN_PX, NOTICE_HEAD_PX, NOTICE_ROW_TOP, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, STANDARD_PANES, UPRIGHT_PANES, engineSize, topRowBoxes } from '../stage/support/standardPanes';
 import type { StandardPane } from '../stage/support/standardPanes';
 import { fakeUrl, firstUnwrittenStopWithoutScene, firstWrittenStopWithoutScene, itineraryHider, openFigureWithTable, routeFigures, stagePane, stopsWithScenes } from './helpers';
 
@@ -390,3 +390,100 @@ for (const { figureId, hidden, called } of BARE) {
     if (hidden) expect(hider.seen(), `${figureId}：他的行迹没有藏住`).toContain(figureId);
   });
 }
+
+// 栏上边那一排按钮各占哪一块。行迹的工具算“全程沙盘的一节装不装得下小像”的时候要躲开它们（tests/support/itineraryViews.ts 的 holds：
+// 他画出来的那一块碰着一个按钮，那一段就写 wide、看全程），照的是 standardPanes.ts 的 topRowBoxes 里写的数；这里到带着时间轴的每一种栏上量。
+// 量的是方块（getBoundingClientRect），从放画面的那一块的左上角量——沙盘程序拿到的画面、小像在画面上的位置都是从这个角量的。
+// 发布流程的浏览器每个字取整像素摆，按钮上的字可以宽出一点：所以每一条边许差 CONTROL_MARGIN_PX，算的时候每一块四边也多算这么多。
+test('栏上边那一排按钮各占哪一块：带着时间轴的十一种栏上（有全程沙盘的每一位人物的人物页——四种标准的窗口和别的竖着拿的平板五种；首页宽屏上的两种），“古名／今名”的开关、它旁边的按钮、沙盘在上的版面上的“收起沙盘”，量到的每一条边同 standardPanes.ts 的 topRowBoxes 写的差不出 2 像素；旁边的按钮看全程的时候写“回到全程”（右边短一截，不超出去），时间轴把沙盘带到一站的那一节以后写“回到这一段”，就是写下来的那么宽', async ({ page }) => {
+  test.setTimeout(600_000);
+  expect(CONTROL_MARGIN_PX).toBe(2);
+  const figures = routeFigures().filter((one) => one.hasItinerary).map((one) => one.figureId);
+  expect(figures.length, 'content/ 里要有带着行迹的全程沙盘').toBeGreaterThan(0);
+  interface Part {
+    name: string;
+    text: string;
+    box: [number, number, number, number];
+  }
+  /** 那一排上看得见的各样：哪一样、写着什么、方块（左、上、右、下，从放画面的那一块的左上角量）；摆着的是哪一节。 */
+  const read = (): Promise<{ section: string | null; parts: Part[] } | null> =>
+    page.evaluate(() => {
+      const pane = document.querySelector('.stage-pane');
+      const host = pane?.querySelector('.stage-canvas > .stage-host');
+      const row = pane?.querySelector('.stage-controls');
+      if (!pane || !host || !row) return null;
+      const origin = host.getBoundingClientRect();
+      const parts = [...row.children]
+        .filter((el) => getComputedStyle(el).display !== 'none')
+        .map((el) => {
+          const box = el.getBoundingClientRect();
+          const name = el.classList.contains('names-switch') ? 'names' : el.classList.contains('stage-fold') ? 'fold' : el.classList.contains('stage-reset') ? 'reset' : el.className;
+          return { name, text: el.textContent ?? '', box: [box.left - origin.left, box.top - origin.top, box.right - origin.left, box.bottom - origin.top] as [number, number, number, number] };
+        });
+      return { section: pane.getAttribute('data-stage-section'), parts };
+    });
+  /** 量到连着两次一样才算数。 */
+  const settled = async (what: string): Promise<{ section: string | null; parts: Part[] }> => {
+    let last = '';
+    for (let tries = 0; tries < 40; tries++) {
+      await page.waitForTimeout(250);
+      const now = await read();
+      const text = JSON.stringify(now);
+      if (now && text === last) return now;
+      last = text;
+    }
+    throw new Error(`${what}：按钮那一排一直在变，量不准`);
+  };
+  const lines: string[] = [];
+  let widest = 0;
+  const check = async (what: string, pane: StandardPane, hash: string): Promise<void> => {
+    const where = `${what}，窗口 ${pane.window.width} × ${pane.window.height}`;
+    const wanted = topRowBoxes(pane);
+    await page.goto('about:blank');
+    await page.setViewportSize(pane.window);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    // 沙盘的替身，带着时间轴（地址里写了 ?bar= 才摆）
+    await page.goto(fakeUrl(hash, '&bar=0'));
+    await expect(stagePane(page)).toHaveAttribute('data-stage-state', 'ready');
+    await expect(page.locator('.stage-bar .bar-thumb')).toHaveCount(1);
+    const whole = await settled(where);
+    // 就是量过的那一种带着时间轴的栏（先等按钮那一排定下来，然后看栏多大）
+    await expect.poll(() => stagePane(page).evaluate((el) => `${(el as HTMLElement).offsetWidth} × ${(el as HTMLElement).offsetHeight}`), { message: `${where}：沙盘栏的大小` }).toBe(`${pane.size.width} × ${pane.size.height}`);
+    // 看全程的时候：有哪几样；开关和“收起沙盘”就在写下来的地方；旁边的按钮写“回到全程”，左、上、下对得上，右边不超出去
+    expect(whole.parts.map((part) => part.name), `${where}：那一排上的各样`).toEqual(wanted.map((box) => box.name));
+    const near = (part: Part, box: (typeof wanted)[number], sides: number[], at: string): void => {
+      const written = [box.x0, box.y0, box.x1, box.y1];
+      for (const side of sides) expect(Math.abs(part.box[side] - written[side]), `${at}：${part.name}（“${part.text}”）量到 ${part.box.map((v) => v.toFixed(2)).join('、')}，写的是 ${written.join('、')}（左、上、右、下）`).toBeLessThanOrEqual(CONTROL_MARGIN_PX);
+    };
+    wanted.forEach((box, k) => {
+      const part = whole.parts[k];
+      if (box.name !== 'reset') return near(part, box, [0, 1, 2, 3], where);
+      expect(part.text, `${where}：旁边的按钮`).toBe('回到全程');
+      near(part, box, [0, 1, 3], where);
+      expect(part.box[2], `${where}：“回到全程”的右边不超出写下来的那一块`).toBeLessThanOrEqual(box.x1 + CONTROL_MARGIN_PX);
+    });
+    // 时间轴把沙盘带到一站的那一节：翻页键一下到下一段的起头，到栏上摆的那一节换了为止
+    await page.locator('.bar-track').focus();
+    let stop: { section: string | null; parts: Part[] } | null = null;
+    for (let presses = 0; presses < 12 && !stop; presses++) {
+      await page.keyboard.press('PageUp');
+      const now = await settled(where);
+      if (now.section !== whole.section) stop = now;
+    }
+    expect(stop, `${where}：按了十二下翻页键，栏上摆的还是“${whole.section}”`).not.toBeNull();
+    if (!stop) return;
+    expect(stop.parts.map((part) => part.name), `${where}，${stop.section}：那一排上的各样`).toEqual(wanted.map((box) => box.name));
+    wanted.forEach((box, k) => {
+      const part = stop.parts[k];
+      if (box.name === 'reset') expect(part.text, `${where}，${stop.section}：旁边的按钮`).toBe('回到这一段');
+      near(part, box, [0, 1, 2, 3], `${where}，${stop.section}`);
+      widest = Math.max(widest, ...[box.x0, box.y0, box.x1, box.y1].map((written, side) => Math.abs(part.box[side] - written)));
+    });
+    lines.push(`  ${where}：${stop.parts.map((part) => `${part.name}“${part.text}” ${part.box.map((v) => v.toFixed(2)).join('、')}`).join('；')}`);
+  };
+  for (const figureId of figures) {
+    for (const pane of [...ROUTE_PANES, ...ROUTE_UPRIGHT_PANES]) await check(`${figureId} 的人物页`, pane, `#/${figureId}`);
+  }
+  for (const pane of ROUTE_HOME_PANES.slice(0, 2)) await check('首页', pane, '#/');
+  console.log(`栏上边那一排按钮（时间轴把沙盘带到一站的那一节以后；左、上、右、下，从放画面的那一块的左上角量）：\n${lines.join('\n')}\n  量到的同写下来的最多差 ${widest.toFixed(2)} 像素（许差 ${CONTROL_MARGIN_PX}）`);
+});

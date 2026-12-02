@@ -8,27 +8,30 @@
 //   地面    照场景和地形文件算出来的那一份（tests/stage/support/realScenes.ts 的 realRouteScene）；
 //   站在哪  src/stage/pieceWhere.ts（平面上的位置），脚下多高同 src/stage/three/routeLevel.ts 的 pieceFoot 一个算法；
 //   栏      带着时间轴的十一种（tests/stage/support/standardPanes.ts：人物页的四种、首页宽屏上的两种、别的竖着拿的平板五种）。
-// “装得下”说的是脚：他脚下那一点落在沙盘的那一块里（四边留出来的空以内）。头可以往上探进按钮的那一行（piece-tables.test.ts 另查着）。
+// “装得下”说的是两样：他脚下那一点落在沙盘的那一块里（四边留出来的空以内）；他画出来的那一块（从脚到帽顶、底座那么宽，四边各多算 2 像素）
+// 不碰着栏上边那一排按钮里的哪一样（按钮各占哪一块写在 standardPanes.ts 的 topRowBoxes，四边也各多算 2 像素）。头可以往上探进按钮的那一行，
+// 只要不在哪一个按钮的后面（原来只问脚：他的头最多探进那一行 26 像素，那里要是正好有一个按钮，差不多整个人都在它后面）。
 
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import type { RouteScene, RouteSection, SceneStrip } from '../../src/domain/scene';
 import type { FrameCoords } from '../../src/domain/sceneGeo';
 import type { GroundSamplers } from '../../src/stage/ground/types';
 import type { StripInput } from '../../src/stage/overlay';
 import { pieceWhere } from '../../src/stage/pieceWhere';
 import type { TableStyle } from '../../src/stage/three/internal';
+import { PIECE_PX } from '../../src/stage/three/piece';
 import { centreShift, equivalentDistance, groundCorners, placeCamera, project, screenAnchors } from '../../src/stage/three/rig';
 import type { PiecePlace, StageInsets } from '../../src/stage/types';
 import { realRouteScene, realSceneKeys } from '../stage/support/realScenes';
-import { NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, engineSize } from '../stage/support/standardPanes';
-import type { StandardPane } from '../stage/support/standardPanes';
+import { CONTROL_MARGIN_PX, NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, engineSize, topRowBoxes } from '../stage/support/standardPanes';
+import type { ControlBox, StandardPane } from '../stage/support/standardPanes';
 import { styleFor } from '../stage/support/styles';
 
 /** 行迹的工具照镜头和地面算 wide、playIn 的时候要问的那一件事。 */
 export interface BarViews {
   /**
    * 小像站在 where 的时候，讲 stop 这一站的那一节装不装得下他：带着时间轴的每一种栏上，他脚下那一点都落在沙盘的那一块里
-   *（四边留出来的空以内）。沙盘上没有这个地方算装不下。
+   *（四边留出来的空以内），他画出来的那一块也不碰着栏上边那一排按钮里的哪一样（behindControl）。沙盘上没有这个地方算装不下。
    */
   holds(stop: string, where: PiecePlace): boolean;
 }
@@ -39,15 +42,17 @@ export interface BarViews {
  * 都是它，这里也都照它算（2026-12-01 起；这以前用的是栏自己的大小：940 × 900 的栏上差一像素宽，768 × 669 的栏上差一像素高，
  * 挤的画面上有的题签就站到了另一个位置上——在仓库外面拿页面真的交给摆法的东西对过）。四边留的空不变（从栏的上边、下边量的）。
  * paneWidth 是栏自己多宽（连边线）：题签用大的还是小的看它（页面量的是 offsetWidth）。
+ * controls 是栏上边那一排按钮在这个画面里各占哪一块（standardPanes.ts 的 topRowBoxes：页面上量出来的原数）。
  */
 export interface BarPane {
   name: string;
   size: { width: number; height: number };
   insets: StageInsets;
   paneWidth: number;
+  controls: readonly ControlBox[];
 }
 
-const plain = (pane: StandardPane): BarPane => ({ name: pane.name, size: engineSize(pane), insets: pane.insets, paneWidth: pane.size.width });
+const plain = (pane: StandardPane): BarPane => ({ name: pane.name, size: engineSize(pane), insets: pane.insets, paneWidth: pane.size.width, controls: topRowBoxes(pane) });
 
 /** 带着时间轴的十一种栏：人物页的四种，首页宽屏上的两种，别的竖着拿的平板五种（小像只在这些栏上有）。 */
 export const BAR_PANES: readonly BarPane[] = [...ROUTE_PANES.map(plain), ...ROUTE_HOME_PANES.slice(0, 2).map(plain), ...ROUTE_UPRIGHT_PANES.map(plain)];
@@ -58,7 +63,7 @@ export const BAR_PANES: readonly BarPane[] = [...ROUTE_PANES.map(plain), ...ROUT
  */
 export function underNotice(pane: BarPane): { pane: BarPane; row: number } {
   const row = ROUTE_NOTICE_ROW_TOP[pane.name] ?? ROUTE_NOTICE_ROW_TOP[ROUTE_PANES[pane.size.width > pane.size.height ? 0 : 2].name];
-  return { pane: { name: `${pane.name}，上面多一行话`, size: pane.size, insets: { ...pane.insets, top: row + NOTICE_HEAD_PX }, paneWidth: pane.paneWidth }, row };
+  return { pane: { name: `${pane.name}，上面多一行话`, size: pane.size, insets: { ...pane.insets, top: row + NOTICE_HEAD_PX }, paneWidth: pane.paneWidth, controls: pane.controls }, row };
 }
 
 /** 折算过的远近是 1 米时，沙盘里的 1 米合多少像素（src/stage/three/piece.ts 里的那个数）。 */
@@ -71,11 +76,27 @@ export interface ViewTable {
   samplers: GroundSamplers;
 }
 
-/** 小像在一种栏、一节的画面上：脚下那一点（x、y），多高（h，照交来的 px）。 */
+/** 小像在一种栏、一节的画面上：脚下那一点（x、y），多高（h，照交来的 px），底座从正中到边多宽（half，也照交来的 px）。 */
 export interface FigureOnPane {
   x: number;
   y: number;
   h: number;
+  half: number;
+}
+
+/** 小像最宽的地方是底座，半径是他的高的两成（样式里的形状；tests/stage/piece-tables.test.ts 照造出来的网格查着，两位人物的都是）。 */
+const PIECE_RADIUS = 0.2;
+
+/** 算他是不是站在按钮后面的时候，他画出来的那一块四边各多算这么多像素。 */
+export const FIGURE_MARGIN_PX = 2;
+
+/**
+ * 他站在按钮后面：他画出来的那一块（从脚到帽顶、左右到底座的边，四边各多算 FIGURE_MARGIN_PX）碰着这种栏上边那一排按钮里的一样
+ *（那一样占的方块四边各多算 CONTROL_MARGIN_PX）。碰着的是哪一样交回来；哪一样也没碰着是 undefined。
+ */
+export function behindControl(f: FigureOnPane, pane: Pick<BarPane, 'controls'>): ControlBox | undefined {
+  const [x0, x1, y0, y1] = [f.x - f.half - FIGURE_MARGIN_PX, f.x + f.half + FIGURE_MARGIN_PX, f.y - f.h - FIGURE_MARGIN_PX, f.y + FIGURE_MARGIN_PX];
+  return pane.controls.find((box) => x0 < box.x1 + CONTROL_MARGIN_PX && x1 > box.x0 - CONTROL_MARGIN_PX && y0 < box.y1 + CONTROL_MARGIN_PX && y1 > box.y0 - CONTROL_MARGIN_PX);
 }
 
 /** 一座沙盘的各节在各种栏上的镜头，摆好了问。 */
@@ -101,8 +122,10 @@ export function tableViews(table: ViewTable, style: TableStyle): TableViews {
   const { scene, coords, samplers } = table;
   const sea = scene.water.levels.values.normal ?? -Infinity;
   const lift = style.route?.roads.liftM ?? 0;
-  const cameras = new Map<string, { camera: PerspectiveCamera; D: number }>();
-  const cameraOf = (section: RouteSection, pane: BarPane): { camera: PerspectiveCamera; D: number } => {
+  /** 这座沙盘的小像平着看多少像素高（样式里写的；没有写的照 49.9）：holds 照它量他画出来的那一块。 */
+  const piecePx = style.piece?.px ?? PIECE_PX;
+  const cameras = new Map<string, { camera: PerspectiveCamera; D: number; right: Vector3 }>();
+  const cameraOf = (section: RouteSection, pane: BarPane): { camera: PerspectiveCamera; D: number; right: Vector3 } => {
     const key = `${section.heading}|${pane.name}|${pane.insets.top}`;
     const have = cameras.get(key);
     if (have) return have;
@@ -114,7 +137,8 @@ export function tableViews(table: ViewTable, style: TableStyle): TableViews {
     if (shiftX || shiftY) camera.setViewOffset(pane.size.width, pane.size.height, -shiftX, -shiftY, pane.size.width, pane.size.height);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld(true);
-    const made = { camera, D: equivalentDistance(view.distanceM, view.pose.fov, pane.size.height) };
+    // right 是镜头的“右边”在沙盘里的方向（量底座多宽用）
+    const made = { camera, D: equivalentDistance(view.distanceM, view.pose.fov, pane.size.height), right: new Vector3().setFromMatrixColumn(camera.matrixWorld, 0).normalize() };
     cameras.set(key, made);
     return made;
   };
@@ -133,11 +157,14 @@ export function tableViews(table: ViewTable, style: TableStyle): TableViews {
   const figure = (section: RouteSection, pane: BarPane, where: PiecePlace, px: number): FigureOnPane | null => {
     const foot = footOf(where);
     if (!foot) return null;
-    const { camera, D } = cameraOf(section, pane);
+    const { camera, D, right } = cameraOf(section, pane);
     const p = project(foot, camera, pane.size);
     // 小像的模型放大了多少倍（piece.ts 的 size）
     const tall = (px * Math.max(1, D)) / FOCAL_PX;
-    return { x: p.x, y: p.y, h: p.y - project([foot[0], foot[1] + tall, foot[2]], camera, pane.size).y };
+    // 底座的边：从脚下那一点往镜头的右边走半径那么远，投到画面上离脚下那一点多少像素
+    const rim = PIECE_RADIUS * tall;
+    const side = project([foot[0] + right.x * rim, foot[1] + right.y * rim, foot[2] + right.z * rim], camera, pane.size);
+    return { x: p.x, y: p.y, h: p.y - project([foot[0], foot[1] + tall, foot[2]], camera, pane.size).y, half: Math.abs(side.x - p.x) };
   };
   return {
     figure,
@@ -153,8 +180,8 @@ export function tableViews(table: ViewTable, style: TableStyle): TableViews {
     holds(stop, where) {
       const section = sectionOf(stop);
       return BAR_PANES.every((pane) => {
-        const f = figure(section, pane, where, 0);
-        return f !== null && footInside(f, pane);
+        const f = figure(section, pane, where, piecePx);
+        return f !== null && footInside(f, pane) && behindControl(f, pane) === undefined;
       });
     },
   };

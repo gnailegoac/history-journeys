@@ -16,7 +16,9 @@
 //   平着的纸条的沙盘上整个重摆了几回印出来（这里摆的每一回都是从头摆的。照页面上题签层的规矩、同一节里带着上一处摆出来的那一份接着摆，
 //   试过：摆出来同从头摆的一条不差，所以不另查一遍）；
 //   时间轴停在每一段的时候摆的那一节（写了 wide 的一段看全程）装得下他：他站过的每一处、走过的每一趟路上，脚都在沙盘的那一块里，
-//   人不被栏的边切掉，头往上探进按钮那一行不超过 26 像素；按钮下面多一行话的时候，整个人在那一行话的下面；
+//   人不被栏的边切掉，头往上探进按钮那一行不超过 26 像素，可不站在哪一个按钮的后面（按钮各占哪一块写在 ./support/standardPanes.ts，
+//   “站在后面”怎么算在 tests/support/itineraryViews.ts 的 behindControl）；按钮下面多一行话的时候，整个人在那一行话的下面；
+//   按钮下面多一行话的那一种栏（留给题签的那一块矮一截）拿最挤的一种也照行迹走一遍：守两样，别的印出来；
 //   停着的时候他多高印出来——样式里写了 px 的，停着的时候哪一处都不超过 36 像素，px 多 1 就有地方超过。
 //   （头一位人物的这几条原来只在 ./piece.test.ts 里照他的沙盘查；那几条还在，这里是照每一座有行迹的沙盘查的同一件事。）
 // 真的：样式（登记表里的那一份）、小像的模型（src/stage/three/piece.ts）、全程沙盘的场景和算出来的地面、镜头（src/stage/three/rig.ts 的 placeCamera）、
@@ -43,13 +45,13 @@ import type { PiecePlace, StageInsets } from '../../src/stage/types';
 import { sectionAt } from '../../src/timebar/barState';
 import { whereInStretch } from '../../src/timebar/barWhere';
 import { stretchPlaces } from '../support/itineraryTool';
-import { BAR_PANES, contentViews, footInside, tableViews, underNotice } from '../support/itineraryViews';
-import type { BarPane, TableViews } from '../support/itineraryViews';
+import { BAR_PANES, FIGURE_MARGIN_PX, behindControl, contentViews, footInside, tableViews, underNotice } from '../support/itineraryViews';
+import type { BarPane, FigureOnPane, TableViews } from '../support/itineraryViews';
 import { readBytes } from '../support/readBytes';
 import { madeUpRouteOf } from './support/madeUpRoute';
 import { style as madeUpStyle } from './support/madeUpStyle';
 import { realRouteScene, realSceneKeys } from './support/realScenes';
-import { NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES } from './support/standardPanes';
+import { CONTROL_MARGIN_PX, NOTICE_HEAD_PX, ROUTE_HOME_PANES, ROUTE_NOTICE_ROW_TOP, ROUTE_PANES, ROUTE_UPRIGHT_PANES, topRowBoxes } from './support/standardPanes';
 import { isAreaName, labelSize, routeSectionStrips, stripSizeKind } from './support/stripSizes';
 import { styleFor } from './support/styles';
 
@@ -682,11 +684,121 @@ describe('每一座有行迹的全程沙盘：他停着的时候，题签压不�
       }
     },
   );
+
+  // 按钮下面多一行话的那一种栏：读者在只放图片的时候点了“试试立体的沙盘”，那一行话（“设备慢的话，可以换回图片。”）留着，它下面再给小像的头留 36 像素——
+  // 留给题签的那一块矮了一截。上面那一项走的十一种栏里没有这一种；这里拿最挤的一种（竖着拿的平板，768 × 669）照行迹走一遍。
+  // 守着的只有页面上看到守得住的两样；别的只印出来，定不定规矩看印出来的再说。只走平着的纸条、content/ 里真的沙盘（现在是歌德的）。
+  const NOTICE_TABLES = WALKED.filter((table) => table.labels === 'slip' && table.name !== '编出来的短行迹').map((table) => table.name);
+  it.each(NOTICE_TABLES)(
+    '%s：按钮下面多一行话的那一种栏（768 × 669，带时间轴，那一行话下面再给小像留 36 像素）也照行迹走一遍，时间轴停得住的每一处、古名今名——守着的两样：有点的题签没有一条压着他占的那一块；他脚下那个地名点自己的题签（这一节里有的）摆出来了，要在他旁边立的名字也摆出来了。只印出来、不守的：头一天和他站在一站自己的地名点上的各段，哪一站的题签没有画、哪一条引线超过 70 像素、哪几对引线相交、哪一条没有点的名字没有画',
+    { timeout: 300_000 },
+    (name) => {
+      const table = walked(name);
+      const { bar, scene, views, px, labels } = table;
+      const base = (BAR_PANES as readonly BarPane[]).find((pane) => pane.name.startsWith('768 × 669'));
+      if (!base) throw new Error('带时间轴的十一种栏里没有 768 × 669 的那一种');
+      const { pane, row } = underNotice(base);
+      // 留给沙盘的那一块：从那一行话下面 36 像素到时间轴上面
+      expect(pane.insets.top).toBe(row + NOTICE_HEAD_PX);
+      const placer = (): ((input: StripInput) => StripPlacement[]) => slipKit({ dataset: {} } as unknown as HTMLElement).place(aroundPiece());
+      const reachOf = (p: StripPlacement): number => (p.leader ? Math.hypot(p.leader[2] - p.leader[0], p.leader[3] - p.leader[1]) : 0);
+      /** 两条引线相交（各在对方的两边；只碰着一头的不算）。 */
+      const cross = (a: [number, number, number, number], b: [number, number, number, number]): boolean => {
+        const side = (px0: number, py0: number, px1: number, py1: number, x: number, y: number): number => (px1 - px0) * (y - py0) - (py1 - py0) * (x - px0);
+        const [d1, d2, d3, d4] = [side(b[0], b[1], b[2], b[3], a[0], a[1]), side(b[0], b[1], b[2], b[3], a[2], a[3]), side(a[0], a[1], a[2], a[3], b[0], b[1]), side(a[0], a[1], a[2], a[3], b[2], b[3])];
+        return ((d1 > 0.01 && d2 < -0.01) || (d1 < -0.01 && d2 > 0.01)) && ((d3 > 0.01 && d4 < -0.01) || (d3 < -0.01 && d4 > 0.01));
+      };
+      const stopSlips = new Set(scene.strips.filter((strip) => !isAreaName(scene, strip.id) && (scene.places.find((place) => place.id === strip.of)?.stops?.length ?? 0) > 0).map((strip) => strip.id));
+      const textOf = (id: string): string => scene.strips.find((strip) => strip.id === id)?.text ?? id;
+      /** 守着的：有点的题签压着他占的那一块；他脚下那个地名点自己的题签没有摆出来；要立的名字没有摆出来。 */
+      const pointed: string[] = [];
+      const ownGone: string[] = [];
+      const nameGone: string[] = [];
+      /** 印出来的：读者一打开、一进这一站就看见的各处（头一天，他站在一站自己的地名点上的各段），一处一行。 */
+      const met: string[] = [];
+      let metStates = 0;
+      let metClean = 0;
+      /** 印出来的：时间轴停得住的所有地方里各有几回。 */
+      const all = { stops: 0, far: 0, cross: 0, area: 0, longest: { px: 0, where: '' } };
+      let rests = 0;
+      let looked = 0;
+      let outside = 0;
+      bar.stretches.forEach((stretch, i) => {
+        const first = (i === 0 || stretch.look === 'stop') && !stretch.ways;
+        const sections = i === 0 ? [...new Set([restSection(table, i), scene.sections[0]])] : [restSection(table, i)];
+        restPlaces(bar, i).forEach(({ where, at }) => {
+          rests++;
+          for (const section of sections) {
+            const heading = section.heading;
+            for (const names of NAMES) {
+              const f = views.figure(section, pane, where, px);
+              // 这一种栏上他的脚不在留出来的那一块里的不算（数印出来）
+              if (!f || !footInside(f, pane)) {
+                outside++;
+                continue;
+              }
+              looked++;
+              const text = pieceName(scene, heading, where, names === 'modern');
+              const box: Rect = { x0: f.x - HALF, y0: f.y - f.h, x1: f.x + HALF, y1: f.y + UNDER };
+              const strips = routeSectionStrips(scene, heading, pane.paneWidth, names, labels);
+              const mine = text === '' ? [] : [{ id: PIECE_NAME, ...labelSize(labels, text, stripSizeKind(pane.paneWidth)), rank: strips.length }];
+              const input: StripInput = {
+                strips: [...strips, ...mine],
+                anchors: text === '' ? views.anchors(section, pane) : [...views.anchors(section, pane), { id: PIECE_NAME, x: f.x, y: f.y, visible: true }],
+                size: pane.size,
+                insets: pane.insets,
+                avoid: [box],
+                ground: views.ground(section, pane),
+              };
+              const everything = placer()(input);
+              const placed = everything.slice(0, strips.length);
+              const key = `${heading}｜${stretch.id} ${stretch.label}${at}｜${names === 'modern' ? '今名' : '古名'}`;
+              const isArea = (k: number): boolean => (strips[k] as { area?: boolean }).area === true;
+              placed.forEach((p, k) => {
+                if (!p.hidden && !isArea(k) && overlap(rectOf(p, strips[k]), box)) pointed.push(`${key}：${p.id}`);
+              });
+              if (where.on === 'place') for (const p of placed) if (p.hidden && scene.strips.some((strip) => strip.id === p.id && strip.of === where.place)) ownGone.push(`${key}：${p.id}`);
+              if (text !== '' && everything[strips.length].hidden) nameGone.push(`${key}：${text}`);
+              // 只印出来的四样
+              const stops = placed.filter((p) => p.hidden && stopSlips.has(p.id)).map((p) => textOf(p.id));
+              const far = placed.filter((p, k) => !p.hidden && !isArea(k) && reachOf(p) > LEADER_MAX_PX).map((p) => `${textOf(p.id)} ${reachOf(p).toFixed(0)}`);
+              const leaders = placed.filter((p) => !p.hidden && p.leader);
+              const crossed: string[] = [];
+              for (let a = 0; a < leaders.length; a++) for (let b = a + 1; b < leaders.length; b++) if (cross(leaders[a].leader as [number, number, number, number], leaders[b].leader as [number, number, number, number])) crossed.push(`${textOf(leaders[a].id)}×${textOf(leaders[b].id)}`);
+              const area = placed.filter((p, k) => p.hidden && isArea(k)).map((p) => textOf(p.id));
+              all.stops += stops.length > 0 ? 1 : 0;
+              all.far += far.length > 0 ? 1 : 0;
+              all.cross += crossed.length > 0 ? 1 : 0;
+              all.area += area.length > 0 ? 1 : 0;
+              for (const p of placed) if (!p.hidden && reachOf(p) > all.longest.px) all.longest = { px: reachOf(p), where: `${key}：${textOf(p.id)}` };
+              if (!first) continue;
+              metStates++;
+              if (stops.length + far.length + crossed.length + area.length === 0) metClean++;
+              else met.push(`${key}：${[stops.length ? `站的题签没画 ${stops.join('、')}` : '', far.length ? `引线超过 ${LEADER_MAX_PX} 像素 ${far.join('、')}` : '', crossed.length ? `引线相交 ${crossed.join('、')}` : '', area.length ? `没有点的名字没画 ${area.join('、')}` : ''].filter(Boolean).join('；')}`);
+            }
+          }
+        });
+      });
+      console.log(
+        [
+          `${name}，${pane.name}（那一行话的下边在 ${row} 像素，沙盘上面留 ${pane.insets.top}；留给沙盘的那一块 ${pane.size.height - pane.insets.top - pane.insets.bottom} 像素高）：${bar.stretches.length} 段、时间轴停得住的 ${rests} 处，照停在那里时摆的那一节、古今名字摆了 ${looked} 回（他的脚不在这一种栏留出来的那一块里、没有摆的 ${outside} 回）。`,
+          `守着的：有点的题签压着他占的那一块 ${pointed.length} 回；他脚下那个地名点自己的题签没有摆出来 ${ownGone.length} 回；要立的名字没有摆出来 ${nameGone.length} 回。`,
+          `只印出来的（所有摆过的 ${looked} 回里）：有一站的题签没有画的 ${all.stops} 回；有引线超过 ${LEADER_MAX_PX} 像素的 ${all.far} 回；有引线相交的 ${all.cross} 回；有没有点的名字没有画的 ${all.area} 回；最长的引线 ${all.longest.px.toFixed(0)} 像素（${all.longest.where}）。`,
+          `头一天和他站在一站自己的地名点上的各段（${metStates} 回，四样都没有的 ${metClean} 回），有哪一样的一回一行（哪一节｜哪一段｜古名今名）：`,
+          ...(met.length ? met.map((line) => `  ${line}`) : ['  没有']),
+        ].join('\n'),
+      );
+      expect(looked).toBeGreaterThan(rests);
+      expect(pointed, '有点的题签压着停着的他').toEqual([]);
+      expect(ownGone, '他脚下那个地名点自己的题签没有摆出来').toEqual([]);
+      expect(nameGone, '要在他旁边立的名字没有摆出来').toEqual([]);
+    },
+  );
 });
 
 describe('每一座有行迹的全程沙盘：时间轴要看的那一节装得下他', () => {
   it.each(WALKED_NAMES)(
-    '%s：时间轴停在每一段的时候（看的是这一段那一站的那一节；写了 wide 的一段看全程），他站过的每一处、路上沿着走的六十五处，在带时间轴的十一种栏上脚都在沙盘的那一块里，整个人不出栏的边；头往上探出那一块的，都是探进按钮的那一行，最多 26 像素（各种栏上的数印出来）',
+    '%s：时间轴停在每一段的时候（看的是这一段那一站的那一节；写了 wide 的一段看全程），他站过的每一处、路上沿着走的六十五处，在带时间轴的十一种栏上脚都在沙盘的那一块里，整个人不出栏的边，也不站在栏上边那一排按钮哪一样的后面（他画出来的那一块同按钮占的方块四边各多算 2 像素也不碰着）；头往上探出那一块的，都是探进按钮那一行里没有按钮的地方，最多 26 像素（各种栏上的数、他离按钮最近多少印出来）',
     { timeout: 240_000 },
     (name) => {
       const table = walked(name);
@@ -695,6 +807,8 @@ describe('每一座有行迹的全程沙盘：时间轴要看的那一节装得�
       let seen = 0;
       for (const pane of BAR_PANES as readonly BarPane[]) {
         let worst = { px: 0, where: '' };
+        /** 他画出来的那一块（不多算）离按钮占的方块（不多算）最近多少。 */
+        let near = { px: Infinity, where: '' };
         bar.stretches.forEach((stretch, i) => {
           const section = restSection(table, i);
           for (const where of stretchPlaces(bar, i)) {
@@ -707,12 +821,21 @@ describe('每一座有行迹的全程沙盘：时间轴要看的那一节装得�
             if (!footInside(f, pane)) expect.fail(`${at}：脚落在 (${f.x.toFixed(0)}, ${f.y.toFixed(0)})，出了沙盘的那一块`);
             // 整个人不出沙盘栏的边
             if (f.x - HALF < 0 || f.x + HALF > pane.size.width || f.y - f.h < 0) expect.fail(`${at}：他被栏的边切掉了`);
+            // 不站在按钮后面
+            const button = behindControl(f, pane);
+            if (button) expect.fail(`${at}：他站在按钮那一排的 ${button.name} 后面——他画出来的那一块 (${(f.x - f.half).toFixed(0)}, ${(f.y - f.h).toFixed(0)})–(${(f.x + f.half).toFixed(0)}, ${f.y.toFixed(0)})`);
+            for (const box of pane.controls) {
+              const gap = Math.hypot(Math.max(box.x0 - (f.x + f.half), f.x - f.half - box.x1, 0), Math.max(box.y0 - f.y, f.y - f.h - box.y1, 0));
+              if (gap < near.px) near = { px: gap, where: `${section.heading} ${stretch.id} ${stretch.label}，${box.name}` };
+            }
             const above = pane.insets.top - (f.y - f.h);
             if (above > worst.px) worst = { px: above, where: `${section.heading} ${stretch.id} ${stretch.label}` };
           }
         });
-        lines.push(`${pane.name}：${worst.px > 0 ? `最多 ${worst.px.toFixed(1)} 像素（${worst.where}）` : '不探出去'}`);
+        lines.push(`${pane.name}：${worst.px > 0 ? `最多 ${worst.px.toFixed(1)} 像素（${worst.where}）` : '不探出去'}；离按钮最近 ${near.px.toFixed(1)} 像素（${near.where}）`);
         expect(worst.px, pane.name).toBeLessThanOrEqual(26);
+        // 两边各多算的 2 像素加起来：最近的也在这以外
+        expect(near.px, pane.name).toBeGreaterThanOrEqual(FIGURE_MARGIN_PX + CONTROL_MARGIN_PX);
       }
       // 每一段他在沙盘上的每一处都查到了（沙盘上没有他的一段没有地方可查）
       const places = bar.stretches.reduce((sum, _, i) => sum + stretchPlaces(bar, i).length, 0);
@@ -723,19 +846,32 @@ describe('每一座有行迹的全程沙盘：时间轴要看的那一节装得�
   );
 
   it.each(WALKED_NAMES)(
-    '%s：写了 wide 的每一段，它那一站的那一节真的装不下他（十一种栏里至少一种上有一处脚出了沙盘的那一块）；没有写的每一段，那一节在十一种栏上都装得下——时间轴用的那一份里的 wide 同现在的镜头对得上',
+    '%s：写了 wide 的每一段，它那一站的那一节真的装不下他（十一种栏里至少一种上有一处脚出了沙盘的那一块，或者他画出来的那一块碰着栏上边那一排按钮里的一样）；没有写的每一段，那一节在十一种栏上都装得下——时间轴用的那一份里的 wide 同现在的镜头对得上；只因为按钮才写的是哪几段，印出来',
     { timeout: 240_000 },
     (name) => {
-      const { bar, views } = walked(name);
+      const { bar, views, px } = walked(name);
+      /** 只因为按钮才装不下的各段（脚在哪一种栏上都没有出那一块）。 */
+      const byButton: string[] = [];
       bar.stretches.forEach((stretch, i) => {
         if (stretch.group === undefined) {
           expect(stretch.wide, stretch.id).toBeUndefined();
           return;
         }
-        const held = stretchPlaces(bar, i).every((where) => views.holds(stretch.group as string, where));
+        const places = stretchPlaces(bar, i);
+        const held = places.every((where) => views.holds(stretch.group as string, where));
         // 没有写 stop-years 的沙盘（头一位人物的）工具不算这一样，哪一段都不写；那样的沙盘上每一段它那一站的那一节都装得下（上面那一条查着）
         expect(stretch.wide === true, `${stretch.id} ${stretch.label}`).toBe(!held);
+        // holds 的回答就是这两样：十一种栏、他站过的每一处，一样一样问出来的
+        const section = views.sectionOf(stretch.group);
+        const seen = places.flatMap((where) => (BAR_PANES as readonly BarPane[]).map((pane) => ({ pane, f: views.figure(section, pane, where, px) })));
+        const feet = seen.every(({ pane, f }) => f !== null && footInside(f, pane));
+        const clear = seen.every(({ pane, f }) => f === null || behindControl(f, pane) === undefined);
+        expect(held, `${stretch.id} ${stretch.label}`).toBe(feet && clear);
+        if (feet && !clear) byButton.push(stretch.id);
       });
+      const wide = bar.stretches.filter((stretch) => stretch.wide);
+      console.log(`${name}：写了 wide 的 ${wide.length} 段；其中只因为他会站到按钮后面才写的 ${byButton.length} 段${byButton.length ? `（${byButton.join(' ')}）` : ''}`);
+      for (const id of byButton) expect(wide.map((stretch) => stretch.id)).toContain(id);
     },
   );
 
@@ -809,26 +945,34 @@ describe('每一座有行迹的全程沙盘：时间轴要看的那一节装得�
 });
 
 describe('带时间轴的十一种栏：“装得下”是一种栏一种栏问出来的', () => {
-  it.each(KEYS)('%s：每一站的那一节、沙盘上的每一个地名点——holds 的回答，同十一种栏一种一种问出来的（脚在不在留出来的那一块里）一样；只有一种栏装不下的地方，各是哪一种栏印出来', (key) => {
+  it.each(KEYS)('%s：每一站的那一节、沙盘上的每一个地名点——holds 的回答，同十一种栏一种一种问出来的（脚在不在留出来的那一块里，他画出来的那一块碰不碰着按钮那一排里的一样）一样；只有一种栏装不下的地方，各是哪一种栏印出来；脚在里面、只因为按钮装不下的有几处也印出来', (key) => {
     const { scene } = realRouteScene(key);
     const views = contentViews(key.split('/')[0]);
     if (!views) throw new Error(`${key} 没有全程沙盘的镜头`);
+    const px = pieceOf(key).px ?? PIECE_PX;
     expect(BAR_PANES).toHaveLength(11);
     let asked = 0;
     let held = 0;
+    /** 脚在十一种栏上都在那一块里、只因为按钮装不下的地方有几处。 */
+    let button = 0;
     /** 只有它一种栏装不下的地方有几处。 */
     const alone = new Map<string, number>();
     for (const section of scene.sections) {
       if (section.stop === undefined) continue;
       for (const place of scene.places) {
         const where: PiecePlace = { on: 'place', place: place.id };
-        const inside = BAR_PANES.map((pane) => {
-          const f = views.figure(section, pane, where, 0);
+        const feet = BAR_PANES.map((pane) => {
+          const f = views.figure(section, pane, where, px);
           return f !== null && footInside(f, pane);
+        });
+        const inside = BAR_PANES.map((pane, k) => {
+          const f = views.figure(section, pane, where, px);
+          return feet[k] && f !== null && behindControl(f, pane) === undefined;
         });
         expect(views.holds(section.stop, where), `${section.heading} ${place.name}`).toBe(inside.every(Boolean));
         asked++;
         if (inside.every(Boolean)) held++;
+        else if (feet.every(Boolean)) button++;
         const out = inside.flatMap((ok, k) => (ok ? [] : [k]));
         if (out.length === 1) alone.set(BAR_PANES[out[0]].name, (alone.get(BAR_PANES[out[0]].name) ?? 0) + 1);
       }
@@ -836,7 +980,70 @@ describe('带时间轴的十一种栏：“装得下”是一种栏一种栏问�
     expect(asked).toBeGreaterThan(100);
     expect(held).toBeGreaterThan(0);
     expect(held).toBeLessThan(asked);
-    console.log(`${key}：问了 ${asked} 处（哪一站的那一节 × 哪一个地名点），十一种栏都装得下的 ${held} 处；只有一种栏装不下的：${alone.size === 0 ? '没有' : [...alone].map(([pane, n]) => `${pane.split('，')[0]} ${n} 处`).join('，')}`);
+    console.log(`${key}：问了 ${asked} 处（哪一站的那一节 × 哪一个地名点），十一种栏都装得下的 ${held} 处；脚都在里面、只因为按钮装不下的 ${button} 处；只有一种栏装不下的：${alone.size === 0 ? '没有' : [...alone].map(([pane, n]) => `${pane.split('，')[0]} ${n} 处`).join('，')}`);
+  });
+
+  it('栏上边那一排按钮各占哪一块（standardPanes.ts 的 topRowBoxes，页面上量出来的）：左右排的版面两样——“古名／今名”的开关和它旁边的按钮，离画面的左边、上边 16 像素；沙盘在上的版面离 8 像素，右边多一样“收起沙盘”，贴着右边 8 像素；每一样 46 像素高，下边正是页面让沙盘上面留出来的那一条的下边；带时间轴的十一种栏各带着自己的那几块', () => {
+    expect(CONTROL_MARGIN_PX).toBe(2);
+    expect(FIGURE_MARGIN_PX).toBe(2);
+    const standard = [...ROUTE_PANES, ...ROUTE_HOME_PANES.slice(0, 2), ...ROUTE_UPRIGHT_PANES];
+    expect(standard.map((pane) => pane.name)).toEqual(BAR_PANES.map((pane) => pane.name));
+    standard.forEach((pane, k) => {
+      const boxes = topRowBoxes(pane);
+      expect(BAR_PANES[k].controls, pane.name).toEqual(boxes);
+      const sideBySide = pane.window.width >= 960 && pane.window.width > pane.window.height;
+      const edge = sideBySide ? 16 : 8;
+      expect(boxes.map((box) => box.name), pane.name).toEqual(sideBySide ? ['names', 'reset'] : ['names', 'reset', 'fold']);
+      for (const box of boxes) {
+        expect([box.y0, box.y1], `${pane.name} ${box.name}`).toEqual([edge, edge + 46]);
+        // 那一排的下边就是上面留的空的下边（62、54 像素）：沙盘的那一块从按钮的下边起
+        expect(box.y1, `${pane.name} ${box.name}`).toBe(pane.insets.top);
+        expect(box.x1, `${pane.name} ${box.name}`).toBeGreaterThan(box.x0);
+      }
+      const [names, reset, fold] = boxes;
+      expect(names.x0, pane.name).toBe(edge);
+      expect(names.x1 - names.x0, pane.name).toBeCloseTo(139.91, 6);
+      // 旁边的按钮隔 8 像素，照最宽的字（“回到这一段”）算：104 像素
+      expect(reset.x0 - names.x1, pane.name).toBeCloseTo(8, 6);
+      expect(reset.x1 - reset.x0, pane.name).toBeCloseTo(104, 6);
+      if (sideBySide) expect(fold, pane.name).toBeUndefined();
+      else {
+        // “收起沙盘”贴着画面的右边（沙盘在上的版面上画面同栏一样宽）
+        expect(fold.x1, pane.name).toBe(pane.size.width - edge);
+        expect(fold.x1 - fold.x0, pane.name).toBeCloseTo(88.41, 6);
+        expect(fold.x0, pane.name).toBeGreaterThan(reset.x1);
+      }
+    });
+    // 按钮下面多一行话的那一种栏：按钮还是那几块
+    for (const pane of BAR_PANES as readonly BarPane[]) expect(underNotice(pane).pane.controls, pane.name).toEqual(pane.controls);
+  });
+
+  it('他是不是站在按钮后面（behindControl）：他画出来的那一块——从脚到帽顶、左右到底座的边——四边各多算 2 像素，按钮占的方块四边也各多算 2 像素，碰着就算；正好隔 4 像素的不算；栏上没有按钮的哪里都不算；碰着的是哪一样交回来', () => {
+    // 编的一种栏：一个按钮从 (100, 10) 到 (200, 50)，另一个从 (300, 10) 到 (360, 50)
+    const pane: Pick<BarPane, 'controls'> = { controls: [{ name: 'names', x0: 100, y0: 10, x1: 200, y1: 50 }, { name: 'fold', x0: 300, y0: 10, x1: 360, y1: 50 }] };
+    /** 脚在 (x, y)、高 30、底座从正中到边 8 像素的小像。 */
+    const at = (x: number, y: number): FigureOnPane => ({ x, y, h: 30, half: 8 });
+    // 整个在按钮里面、压着一个角：算
+    expect(behindControl(at(150, 45), pane)?.name).toBe('names');
+    expect(behindControl(at(204, 70), pane)?.name).toBe('names');
+    expect(behindControl(at(330, 60), pane)?.name).toBe('fold');
+    // 在按钮下面：帽顶离按钮的下边 4 像素整的不算，不到 4 像素的算
+    expect(behindControl(at(150, 84), pane)).toBeUndefined();
+    expect(behindControl(at(150, 83.9), pane)?.name).toBe('names');
+    // 在按钮右边、左边：底座的边离按钮 4 像素整的不算，不到的算
+    expect(behindControl(at(212, 40), pane)).toBeUndefined();
+    expect(behindControl(at(211.9, 40), pane)?.name).toBe('names');
+    expect(behindControl(at(88, 40), pane)).toBeUndefined();
+    expect(behindControl(at(88.1, 40), pane)?.name).toBe('names');
+    // 两个按钮之间的空里（250 上下）不算；沙盘中间不算
+    expect(behindControl(at(250, 40), pane)).toBeUndefined();
+    expect(behindControl(at(150, 300), pane)).toBeUndefined();
+    // 高一些、宽一些的小像：照他自己的高和宽算
+    expect(behindControl({ x: 150, y: 88, h: 36, half: 10 }, pane)?.name).toBe('names');
+    expect(behindControl({ x: 214, y: 40, h: 36, half: 10.1 }, pane)?.name).toBe('names');
+    expect(behindControl({ x: 214, y: 40, h: 36, half: 10 }, pane)).toBeUndefined();
+    // 没有按钮的栏
+    expect(behindControl(at(150, 45), { controls: [] })).toBeUndefined();
   });
 });
 

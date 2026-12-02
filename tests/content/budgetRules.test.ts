@@ -606,18 +606,20 @@ describe('自己有上限的两小块：内容的清单那一块，时间轴的�
 // 2026-11-30 添的第四小块：每位人物时间轴用的那一份行迹从时间轴的那一块里搬出来，一位人物一块（上面两组的名字照旧）
 describe('自己有上限的第四种小块：一位人物时间轴用的那一份行迹', () => {
   // 2026-12-01 以前这两条的名字里写的是 27,298：那是这一份还没有进仓库、在仓库外面构建出来量到的数。进了仓库以后量到 27,588，
-  // 两个数加一成、取到整一千都是三万：上限没有动
-  it('上限是这两个数：30,000 字节（过了 29,000 提醒）——量到的段数最多的一份 27,588 加一成，取到整一千（它进仓库以前在外面量到的 27,298 算出来也是这个数）', () => {
+  // 两个数加一成、取到整一千都是三万：上限没有动。2026-12-02 工具给九段添了 wide，量到 27,604：名字里的数跟着换，算出来还是三万
+  it('上限是这两个数：30,000 字节（过了 29,000 提醒）——量到的段数最多的一份 27,604 加一成，取到整一千（2026-12-01 进仓库的时候量到的 27,588、进仓库以前在外面量到的 27,298 算出来也是这个数）', () => {
     expect([MADE_GZIP_MAX, MADE_GZIP_WARN]).toEqual([30_000, 29_000]);
-    expect(MADE_MEASURED).toBe(27_588);
+    expect(MADE_MEASURED).toBe(27_604);
     expect(Math.round((MADE_MEASURED * 1.1) / 1000) * 1000).toBe(MADE_GZIP_MAX);
+    expect(Math.round((27_588 * 1.1) / 1000) * 1000).toBe(MADE_GZIP_MAX);
     expect(Math.round((27_298 * 1.1) / 1000) * 1000).toBe(MADE_GZIP_MAX);
     expect(MADE_MEASURED).toBeLessThan(MADE_GZIP_WARN);
     expect(MADE_GZIP_WARN).toBe(MADE_GZIP_MAX - 1000);
     expect(SMALL_CHUNKS.made).toEqual({ what: '这位人物时间轴用的那一份行迹（压缩以后）', max: MADE_GZIP_MAX, warnAbove: MADE_GZIP_WARN });
   });
 
-  it('量到的那么大（27,588 字节；进仓库以前在外面量到的 27,298 也一样）合格、不提醒，苏轼的那一份（7,311 字节）也是；过了 29,000 提醒；正好 30,000 合格，多一个字节不合格', () => {
+  it('量到的那么大（27,604 字节；2026-12-01 量到的 27,588、进仓库以前在外面量到的 27,298 也一样）合格、不提醒，苏轼的那一份（7,311 字节）也是；过了 29,000 提醒；正好 30,000 合格，多一个字节不合格', () => {
+    expect(smallChunkReport('made', 27_604, 'assets/itinerary.bar-x.js')).toEqual({ lines: ['这位人物时间轴用的那一份行迹（压缩以后）：27,604 字节，上限 30,000（用了 92%）　assets/itinerary.bar-x.js'], fails: [], warns: [] });
     expect(smallChunkReport('made', 27_588, 'assets/itinerary.bar-x.js')).toEqual({ lines: ['这位人物时间轴用的那一份行迹（压缩以后）：27,588 字节，上限 30,000（用了 92%）　assets/itinerary.bar-x.js'], fails: [], warns: [] });
     expect(smallChunkReport('made', 27_298, 'assets/itinerary.bar-x.js')).toEqual({ lines: ['这位人物时间轴用的那一份行迹（压缩以后）：27,298 字节，上限 30,000（用了 91%）　assets/itinerary.bar-x.js'], fails: [], warns: [] });
     expect(smallChunkReport('made', 7_311, 'a.js')).toMatchObject({ fails: [], warns: [] });
@@ -632,9 +634,11 @@ describe('自己有上限的第四种小块：一位人物时间轴用的那一�
     expect(madeMeasuredProblem(MADE_MEASURED)).toBeUndefined();
     expect(madeMeasuredProblem(MADE_MEASURED + MADE_MEASURED_SLACK)).toBeUndefined();
     expect(madeMeasuredProblem(MADE_MEASURED - MADE_MEASURED_SLACK)).toBeUndefined();
-    expect(madeMeasuredProblem(MADE_MEASURED + MADE_MEASURED_SLACK + 1)).toBe('时间轴用的那一份行迹里最大的一小块现在量到 27,865 字节，tests/content/budgetRules.ts 的 MADE_MEASURED 记的是 27,588（差了 277，许差 276）：把 MADE_MEASURED 改成现在量到的数，它上面的那一段话跟着改；上限不跟着动');
-    expect(madeMeasuredProblem(MADE_MEASURED - MADE_MEASURED_SLACK - 1)).toContain('现在量到 27,311 字节');
-    expect(madeMeasuredProblem(27_298)).toContain('差了 290');
+    expect(madeMeasuredProblem(MADE_MEASURED + MADE_MEASURED_SLACK + 1)).toBe('时间轴用的那一份行迹里最大的一小块现在量到 27,881 字节，tests/content/budgetRules.ts 的 MADE_MEASURED 记的是 27,604（差了 277，许差 276）：把 MADE_MEASURED 改成现在量到的数，它上面的那一段话跟着改；上限不跟着动');
+    expect(madeMeasuredProblem(MADE_MEASURED - MADE_MEASURED_SLACK - 1)).toContain('现在量到 27,327 字节');
+    expect(madeMeasuredProblem(27_298)).toContain('差了 306');
+    // 2026-12-01 记下的 27,588 同现在量到的差 16，在许差以内：只是不是量到的那个数了，所以改了
+    expect(madeMeasuredProblem(27_604, 27_588)).toBeUndefined();
     // 记下的数换一个、许差的换一个，照交进来的算
     expect(madeMeasuredProblem(1_000, 1_010, 10)).toBeUndefined();
     expect(madeMeasuredProblem(1_000, 1_011, 10)).toContain('记的是 1,011（差了 11，许差 10）');

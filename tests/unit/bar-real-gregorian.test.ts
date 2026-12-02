@@ -138,7 +138,9 @@ describe.each(FIGURES)('%s 的行迹在时间轴上（在 Node 里算）', (id) 
 
   // 沙盘照做出来的这一份摆：它没有给的名字，沙盘不会自己立出来（tests/stage/piece-tables.test.ts 立的也是这一份要的那些）。
   // 工具少给了哪一段，要在这里看得出来：哪几段带着，钉在这里。行迹改了、这些段变了，照工具现在做出来的改这几行
-  it('歌德的那一份：工具给了五十九段一个要在他旁边立出来的名字（name，十九个不同的），十二段看全程（wide），六段写了播放时看哪一节（playIn）——哪几段，钉在这里', () => {
+  // wide 的二十一段里，十二段是他的脚出了那一站那一节的沙盘（t043–t046、t079、t088、t089、t096、t097、t140–t142），
+  // 九段是脚在里面、人却站到了栏上边那一排按钮的后面（t022、t023、t065、t069、t093、t099、t126、t127、t128：2026-12-02 起工具也问这一样）
+  it('歌德的那一份：工具给了五十九段一个要在他旁边立出来的名字（name，十九个不同的），二十一段看全程（wide：十二段是脚出了那一节的沙盘，九段是他会站到按钮后面），六段写了播放时看哪一节（playIn）——哪几段，钉在这里', () => {
     if (id !== 'goethe') return;
     const named = bar.stretches.filter((stretch) => stretch.name !== undefined);
     expect(named).toHaveLength(59);
@@ -148,7 +150,11 @@ describe.each(FIGURES)('%s 的行迹在时间轴上（在 Node 里算）', (id) 
     for (const stretch of named) expect(stretch.name, stretch.id).not.toBe('');
     expect(new Set(named.map((stretch) => stretch.name)).size).toBe(19);
     expect(bar.stretches.find((stretch) => stretch.id === 't052')?.name).toBe('爱森纳赫');
-    expect(bar.stretches.filter((stretch) => stretch.wide).map((stretch) => stretch.id).join(' ')).toBe('t043 t044 t045 t046 t079 t088 t089 t096 t097 t140 t141 t142');
+    const wide = bar.stretches.filter((stretch) => stretch.wide).map((stretch) => stretch.id);
+    expect(wide.join(' ')).toBe('t022 t023 t043 t044 t045 t046 t065 t069 t079 t088 t089 t093 t096 t097 t099 t126 t127 t128 t140 t141 t142');
+    expect(wide).toHaveLength(21);
+    // 原来的十二段都还在
+    for (const id of 't043 t044 t045 t046 t079 t088 t089 t096 t097 t140 t141 t142'.split(' ')) expect(wide).toContain(id);
     expect(bar.stretches.filter((stretch) => stretch.playIn !== undefined).map((stretch) => `${stretch.id}:${stretch.playIn}`).join(' ')).toBe('t006:frankfurt t063:weimar-1 t065:whole t069:whole t077:whole t093:whole');
   });
 });

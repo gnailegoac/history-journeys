@@ -6,7 +6,8 @@
 
 import { describe, expect, it } from 'vitest';
 import type { ItineraryBar } from '../../src/domain/itinerary';
-import { DISC_PX, OTHER_MIN_UNITS, ROAD_UNITS, SQUEEZE_MIN_PX, STAY_MIN_UNITS, TICK_GAP_PX, YEAR_GAP_PX, barScale, barTicks, blockUnits, dayAt, discAt, drawnTicks, groupSpans, labelledTicks, squeezed, unitsAt } from '../../src/timebar/barScale';
+import { DISC_PX, OTHER_MIN_UNITS, ROAD_UNITS, SQUEEZE_MIN_PX, STAY_MIN_UNITS, TICK_GAP_PX, YEAR_GAP_PX, YEAR_NUMERAL_PX, barScale, barTicks, blockUnits, dayAt, discAt, drawnTicks, groupSpans, labelledTicks, squeezed, unitsAt } from '../../src/timebar/barScale';
+import type { BarTick } from '../../src/timebar/barScale';
 import { HOME_PANES, STANDARD_PANES } from '../stage/support/standardPanes';
 import { STRIP_NARROW_BELOW_PX } from '../stage/support/stripSizes';
 import { readBytes } from '../support/readBytes';
@@ -289,5 +290,137 @@ describe('时间轴的刻度（照苏轼的行迹 su-shi/itinerary.bar.json）',
     expect(ruleOf('.bar-track:focus-visible')).toMatch(/box-shadow:\s*none;/);
     // 圆点旁边不写各站的年份：没有那一条样式了
     expect(SHEET).not.toContain('.bar-years');
+  });
+});
+
+// ---------------------------------------------------------------- 年份的数字两个之间空多少
+//
+// 头一个年份是从它那一道刻度往右写的，后面的都正对着自己那一道（样式表里的两条）。原来只问“两道刻度隔不隔得到 40 像素”：
+// 紧跟着头一个写的那一个，两道刻度隔 40 到 48 像素的时候两个数字是叠着的（苏轼的轴 1,306 到 1,563 像素宽的时候“1037”“1050”，
+// 歌德的轴 913 到 1,093 像素宽的时候“1749”“1770”）。现在那一个要多隔半个数字的宽。这里照两份真的行迹、一个像素一个像素的轴宽查。
+
+/** 改以前的规矩：哪一个都只问离上一个写了的够不够 40 像素（留在这里只为了比：哪些轴宽上写出来的年份变了、探出轴去的有没有变多）。 */
+const asPublished = (ticks: readonly BarTick[], px: number): BarTick[] => {
+  const out: BarTick[] = [];
+  for (const tick of ticks) {
+    const last = out[out.length - 1];
+    if (!last || (tick.u - last.u) * px >= YEAR_GAP_PX) out.push(tick);
+  }
+  return out;
+};
+/** 写出来的各个年份的数字在轴上从哪到哪（像素）：头一个从它那一道往右，后面的正对着自己那一道；一个数字照 YEAR_NUMERAL_PX 宽算。 */
+const numeralBoxes = (shown: readonly BarTick[], px: number): { year: number; left: number; right: number }[] =>
+  shown.map((tick, i) => (i === 0 ? { year: tick.year, left: tick.u * px, right: tick.u * px + YEAR_NUMERAL_PX } : { year: tick.year, left: tick.u * px - YEAR_NUMERAL_PX / 2, right: tick.u * px + YEAR_NUMERAL_PX / 2 }));
+/** 一串整数连成几截（“287–401”这样）。 */
+const runsOf = (list: readonly number[]): string => {
+  const out: string[] = [];
+  for (let i = 0; i < list.length; ) {
+    let j = i;
+    while (j + 1 < list.length && list[j + 1] === list[j] + 1) j++;
+    out.push(i === j ? String(list[i]) : `${list[i]}–${list[j]}`);
+    i = j + 1;
+  }
+  return out.join('，');
+};
+const REAL = ['su-shi', 'goethe'].map((id) => {
+  const made = JSON.parse(new TextDecoder().decode(readBytes(`content/figures/${id}/itinerary.bar.json`))) as ItineraryBar;
+  const madeScale = barScale(made);
+  return { id, scale: madeScale, ticks: barTicks(made, madeScale) };
+});
+/** 查的轴宽：从 280 像素（比哪一种栏上的轴都窄）到 2,800 像素（三千多像素宽的窗口）。 */
+const AXES = Array.from({ length: 2800 - 280 + 1 }, (_, i) => 280 + i);
+
+describe('年份的数字：两个之间至少空 8 像素', () => {
+  it('紧跟着头一个写的那一个要隔 40 像素再加半个数字的宽（56 像素），再后面的还是 40——头一个是从它那一道刻度往右写的，后面的正对着自己那一道；一个数字照 32 像素宽算', () => {
+    expect(YEAR_GAP_PX).toBe(40);
+    expect(YEAR_NUMERAL_PX).toBe(32);
+    // 规矩靠的那两条样式：年份正对着刻度（往左挪半个自己），头一个不挪
+    expect(ruleOf('.bar-year')).toMatch(/transform:\s*translateX\(-50%\);/);
+    expect(ruleOf('.bar-year.is-first')).toMatch(/transform:\s*none;/);
+    // 四个黑体的数字、14 像素的字：一个数字宽不到 0.58 个字号，四个不超过 32 像素
+    expect(ruleOf('.bar-year')).toMatch(/font-size:\s*var\(--size-small\);/);
+    const made = (us: number[]): BarTick[] => us.map((u, i) => ({ year: 1000 + i, u }));
+    const years = (us: number[], px = 1): number[] => labelledTicks(made(us), px).map((tick) => tick.year);
+    // 头一个后面：隔 55.9 像素的不写，隔 56 的写
+    expect(years([0, 55.9])).toEqual([1000]);
+    expect(years([0, 56])).toEqual([1000, 1001]);
+    // 隔 40 到 56 之间的（原来写、同头一个叠着的）不写；它后面的一道离头一个够 56 了，写
+    expect(years([0, 44, 60])).toEqual([1000, 1002]);
+    // 再后面的还是 40：离上一个写了的 39.9 不写，40 写
+    expect(years([0, 56, 95.9, 96])).toEqual([1000, 1001, 1003]);
+    expect(years([0, 56, 96, 135.9, 136])).toEqual([1000, 1001, 1002, 1004]);
+    // 多加的那一截只加在紧跟着头一个的那一个上：头一个后面一个也没写的时候，一直照 56 问
+    expect(years([0, 30, 50, 55, 57, 97])).toEqual([1000, 1004, 1005]);
+    // 一个单位多少像素也算在里面
+    expect(years([0, 28], 2)).toEqual([1000, 1001]);
+    expect(years([0, 27.9], 2)).toEqual([1000]);
+    expect(labelledTicks([], 1)).toEqual([]);
+    // 写出来的两个数字之间空多少：头两个 56 − 32 − 16，后面的 40 − 32
+    const boxes = numeralBoxes(labelledTicks(made([0, 56, 96]), 1), 1);
+    expect(boxes.slice(1).map((box, i) => box.left - boxes[i].right)).toEqual([8, 8]);
+  });
+
+  it.each(REAL)('$id 的那一份：轴从 280 到 2,800 像素一个像素一个像素地查——哪两个年份的数字之间都不少于 8 像素；哪一个也不比改以前多探出轴去（最后一个探出右头多少印出来）；改以前挨得不到 8 像素的、叠着的是哪几截轴宽，印出来', ({ id, scale: madeScale, ticks: madeTicks }) => {
+    let least = { gap: Infinity, at: '' };
+    let over = { px: -Infinity, at: '' };
+    const tight: number[] = [];
+    const lapped: number[] = [];
+    for (const axis of AXES) {
+      const px = axis / madeScale.total;
+      const drawn = drawnTicks(madeTicks, px);
+      const boxes = numeralBoxes(labelledTicks(drawn, px), px);
+      for (let i = 1; i < boxes.length; i++) {
+        const gap = boxes[i].left - boxes[i - 1].right;
+        if (gap < least.gap) least = { gap, at: `轴 ${axis} 像素，${boxes[i - 1].year} 和 ${boxes[i].year}` };
+        // 差一丁点是带小数的数乘出来的（56 像素整的时候算出来可以是 55.99999999999999）
+        if (gap < 8 - 1e-9) expect.fail(`${id}，轴 ${axis} 像素：${boxes[i - 1].year} 和 ${boxes[i].year} 之间只空 ${gap.toFixed(2)} 像素`);
+      }
+      // 头一个不往左探；最后一个探出右头的不比改以前多
+      expect(boxes[0].left, `轴 ${axis} 像素`).toBeGreaterThanOrEqual(0);
+      const was = numeralBoxes(asPublished(drawn, px), px);
+      const beyond = boxes[boxes.length - 1].right - axis;
+      expect(beyond, `轴 ${axis} 像素：最后一个年份探出右头`).toBeLessThanOrEqual(was[was.length - 1].right - axis + 1e-9);
+      if (beyond > over.px) over = { px: beyond, at: `轴 ${axis} 像素，${boxes[boxes.length - 1].year}` };
+      const gaps = was.slice(1).map((box, i) => box.left - was[i].right);
+      if (gaps.some((gap) => gap < 0)) lapped.push(axis);
+      else if (gaps.some((gap) => gap < 8 - 1e-9)) tight.push(axis);
+    }
+    expect(least.gap).toBeGreaterThanOrEqual(8 - 1e-9);
+    // 最后一个年份探出画出来的那一截的右头不到半个圆钮（那一截两头各让出 10 像素，还在能按的那一条里面）
+    expect(over.px).toBeLessThan(AXIS_IN_PX);
+    console.log(`${id}：两个年份的数字之间最少空 ${least.gap.toFixed(2)} 像素（${least.at}）；最后一个年份探出轴的右头最多 ${over.px.toFixed(2)} 像素（${over.at}），同改以前一样。改以前叠着的轴宽：${runsOf(lapped) || '没有'}；没叠着、空不到 8 像素的：${runsOf(tight) || '没有'}`);
+  });
+
+  it('苏轼的那一份：六种栏上写出来的年份同改以前一个不差（1037、1060 到 1100）；变了的只有两截轴宽——287 到 401 像素“1060”不写了（382 像素以下原来不写的“1070”写出来），1,306 到 1,827 像素“1050”不写了；歌德的那一份变了的是 280 到 290、913 到 1,277（“1770”不写了）、2,342 像素以上（“1760”不写了），六种栏里只有轴 994 像素的那一种（竖着拿的大平板）在里面', () => {
+    const changed = REAL.map(({ scale: madeScale, ticks: madeTicks }) => {
+      const rows = new Map<string, number[]>();
+      for (const axis of AXES) {
+        const px = axis / madeScale.total;
+        const drawn = drawnTicks(madeTicks, px);
+        const [was, now] = [asPublished(drawn, px), labelledTicks(drawn, px)].map((shown) => shown.map((tick) => tick.year).join(' '));
+        if (was !== now) rows.set(`${was} → ${now}`, [...(rows.get(`${was} → ${now}`) ?? []), axis]);
+      }
+      return [...rows].map(([what, axes]) => `${runsOf(axes)}：${what}`);
+    });
+    expect(changed[0]).toEqual(['287–381：1037 1060 1080 1090 1100 → 1037 1070 1080 1090 1100', '382–401：1037 1060 1070 1080 1090 1100 → 1037 1070 1080 1090 1100', '1306–1827：1037 1050 1060 1070 1080 1090 1100 → 1037 1060 1070 1080 1090 1100']);
+    expect(changed[1]).toEqual([
+      '280–281：1749 1780 1790 1810 1820 → 1749 1790 1810 1820',
+      '282–290：1749 1780 1790 1800 1810 1820 → 1749 1790 1800 1810 1820',
+      '913–1277：1749 1770 1780 1790 1800 1810 1820 1830 → 1749 1780 1790 1800 1810 1820 1830',
+      '2342–2800：1749 1760 1770 1780 1790 1800 1810 1820 1830 → 1749 1770 1780 1790 1800 1810 1820 1830',
+    ]);
+    // 六种栏（轴 909、553、738、994、769、526 像素）
+    expect(PANES.map((pane) => pane.track).sort((a, b) => a - b)).toEqual([526, 553, 738, 769, 909, 994]);
+    for (const pane of PANES) {
+      const [su, goethe] = REAL.map(({ scale: madeScale, ticks: madeTicks }) => {
+        const px = pane.track / madeScale.total;
+        const drawn = drawnTicks(madeTicks, px);
+        return { now: labelledTicks(drawn, px).map((tick) => tick.year), was: asPublished(drawn, px).map((tick) => tick.year) };
+      });
+      expect(su.now, pane.name).toEqual([1037, 1060, 1070, 1080, 1090, 1100]);
+      expect(su.now, pane.name).toEqual(su.was);
+      expect(goethe.now, pane.name).toEqual([1749, 1780, 1790, 1800, 1810, 1820, 1830]);
+      expect(goethe.was, pane.name).toEqual(pane.track === 994 ? [1749, 1770, 1780, 1790, 1800, 1810, 1820, 1830] : goethe.now);
+    }
   });
 });

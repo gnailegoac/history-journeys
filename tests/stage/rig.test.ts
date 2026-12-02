@@ -6,7 +6,7 @@
 
 import { PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { SceneCamera, SceneSection, SceneStrip, StopScene } from '../../src/domain/scene';
+import type { SceneCamera, SceneSection, SceneStrip, StopScene, ThingKind } from '../../src/domain/scene';
 import { frameCoords } from '../../src/domain/sceneGeo';
 import { stripPoint } from '../../src/domain/sceneStripPoint';
 import type { Vec3 } from '../../src/stage/ground/types';
@@ -93,6 +93,16 @@ function withHold(holdFromM: number): StageStyle {
  */
 const style = withHold(1e7);
 const FAR_D = 1e12;
+
+/**
+ * 这种样式给这一种摆件写的抬高。样式不必给每一种都写（只写它的沙盘上摆得了的），所以这里先说清楚：
+ * 下面拿来比的这几种，数必须写着，而且是正数——没写的话不让比较拿一个没有的数去算。
+ */
+function liftNumber(kind: ThingKind): number {
+  const n = style.stripLift[kind];
+  if (typeof n !== 'number' || !(n > 0)) throw new Error(`样式 ${style.id} 没有给 ${kind} 写题签抬多高`);
+  return n;
+}
 
 const NONE: StageInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 const WIDE = { width: 880, height: 900 };
@@ -412,7 +422,7 @@ describe('题签指着的那一点', () => {
       { id: 'office', name: '城里的官署', kind: 'hall-group', at: fixturePoint(FIXTURE_M.city[0], FIXTURE_M.city[1]), ...basis },
       { id: 'dike', name: '堤', kind: 'dike', line: [fixturePoint(300, 300), fixturePoint(300, 600)], ...basis },
     );
-    const L = style.stripLift;
+    const L = { tower: liftNumber('tower'), pavilion: liftNumber('pavilion'), house: liftNumber('house'), 'hall-group': liftNumber('hall-group'), dike: liftNumber('dike') };
     const wallTop = 62 * 1.5;
     expect(liftOf('corner', more, style, FAR_D)).toBeCloseTo(wallTop + L.tower * 2.5, 6);
     expect(liftOf('top-pavilion', more, style, FAR_D)).toBeCloseTo(wallTop + L.pavilion * 2.5, 6);
@@ -443,8 +453,8 @@ describe('题签指着的那一点', () => {
       basis: '测试用。',
       sourceIds: ['f1'],
     });
-    expect(liftOf('inner-dike', more, style, 6000)).toBe(style.stripLift.dike);
-    expect(liftOf('inner-dike', more, style, FAR_D)).toBe(style.stripLift.dike);
+    expect(liftOf('inner-dike', more, style, 6000)).toBe(liftNumber('dike'));
+    expect(liftOf('inner-dike', more, style, FAR_D)).toBe(liftNumber('dike'));
   });
 
   it('mustShow 里的东西各是哪几个点：城墙是四个角（抬到墙顶）再加墙脚外面的四个点，远处落在沙盘边上，河上的点落在水面上', () => {
@@ -661,7 +671,7 @@ describe('跟着一座小建筑整组放大的东西', () => {
     const more = withHut();
     expect(anchorOf(strip(more, 's-kiosk'), more, ground, coords, style, 6000)[0]).toBeCloseTo(930, 1);
     expect(anchorOf(strip(more, 's-trees'), more, ground, coords, style, 6000)[2]).toBeCloseTo(580, 1);
-    expect(liftOf('hut-kiosk', more, style, 6000)).toBeCloseTo(style.stripLift.pavilion, 6);
+    expect(liftOf('hut-kiosk', more, style, 6000)).toBeCloseTo(liftNumber('pavilion'), 6);
   });
 
   it('放大以后：跟着的东西从草屋的脚摊开，题签指着的那一点跟着挪；抬高乘的是这一组（草屋）的倍数，不是它自己那一类的', () => {
@@ -673,8 +683,8 @@ describe('跟着一座小建筑整组放大的东西', () => {
     const kiosk = anchorOf(strip(more, 's-kiosk'), more, ground, coords, style, FAR_D);
     expect(kiosk[0]).toBeCloseTo(900 + 30 * 4, 1);
     expect(kiosk[2]).toBeCloseTo(600, 1);
-    expect(liftOf('hut-kiosk', more, style, FAR_D)).toBeCloseTo(style.stripLift.pavilion * 4, 6);
-    expect(liftOf('hut', more, style, FAR_D)).toBeCloseTo(style.stripLift.house * 4, 6);
+    expect(liftOf('hut-kiosk', more, style, FAR_D)).toBeCloseTo(liftNumber('pavilion') * 4, 6);
+    expect(liftOf('hut', more, style, FAR_D)).toBeCloseTo(liftNumber('house') * 4, 6);
     // 点缀（果树）也跟着挪，它没有抬高
     const trees = anchorOf(strip(more, 's-trees'), more, ground, coords, style, FAR_D);
     expect(trees[0]).toBeCloseTo(900 + 20 * 4, 1);
@@ -695,7 +705,7 @@ describe('跟着一座小建筑整组放大的东西', () => {
     const section: SceneSection = { ...more.sections[1], camera: { ...more.sections[1].camera, distanceM: FAR_D, fov: 21, mustShow: ['hut-kiosk'] } };
     const [top, foot] = showPoints(section, more, ground, coords, style, 900);
     expect(top[0]).toBeCloseTo(900 + 30 * 4, 1);
-    expect(top[1] - foot[1]).toBeCloseTo(style.stripLift.pavilion * 4, 3);
+    expect(top[1] - foot[1]).toBeCloseTo(liftNumber('pavilion') * 4, 3);
     expect(foot[0]).toBeCloseTo(top[0], 6);
   });
 });

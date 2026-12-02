@@ -30,7 +30,7 @@ import {
   Texture,
   UniformsUtils,
 } from 'three';
-import type { Material } from 'three';
+import type { Material, Object3D } from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -43,8 +43,6 @@ import { groundPictureSize } from '../../src/stage/three/groundPaint';
 import type { GroundPaintSource } from '../../src/stage/three/groundPaint';
 import { FULL_QUALITY, REDUCED_QUALITY } from '../../src/stage/three/quality';
 import { styleFor } from './support/styles';
-import { STAND_TRIANGLES, buildTable } from '../../src/stage/three/style/song-qinglv/stand';
-import type { SongStand as Stand } from '../../src/stage/three/style/song-qinglv/stand';
 import { buildTerrainMesh, terrainGrid } from '../../src/stage/three/terrainMesh';
 import type { TerrainMesh } from '../../src/stage/three/terrainMesh';
 import { DRY_WATER_TRIANGLES, WATER_TRIANGLES, buildWater } from '../../src/stage/three/water';
@@ -70,6 +68,8 @@ import type { FoundTexture } from './support/budgets';
 import { fakeDocument } from './support/fakeRenderer';
 import { buildRouteModels } from '../../src/stage/three/routeKit';
 import { bareTable, realRouteScene, realScene, realSceneKeys } from './support/realScenes';
+import { standFor } from './support/stands';
+import type { BuiltStand } from './support/stands';
 import type { RealScene } from './support/realScenes';
 
 const TIERS: readonly StageTier[] = ['full', 'reduced'];
@@ -112,6 +112,16 @@ afterAll(() => {
   vi.unstubAllGlobals();
 });
 
+/** 这一组模型里有没有哪个网格的材质带着贴图（材质上挂着一张 map）。显着不显着的都看。 */
+function usesTexturedMaterial(root: Object3D): boolean {
+  let found = false;
+  root.traverse((o) => {
+    const material = (o as { material?: unknown }).material;
+    for (const one of Array.isArray(material) ? material : material ? [material] : []) if ((one as { map?: unknown }).map) found = true;
+  });
+  return found;
+}
+
 describe.each(realSceneKeys())('%s 的预算', (key) => {
   /** 一座沙盘造一次，几条测试共用：两档各一套小模型、各一份云气；地形板、水面和座子两档一样。 */
   interface Table {
@@ -120,7 +130,7 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
     models: Record<StageTier, ModelSet>;
     mists: Record<StageTier, Mist>;
     water: Water;
-    stand: Stand;
+    stand: BuiltStand;
   }
   let made: Promise<Table> | null = null;
   const table = (): Promise<Table> => {
@@ -142,7 +152,8 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
         models,
         mists: { full: mist('full'), reduced: mist('reduced') },
         water: buildWater({ ground, coords, scene, style }),
-        stand: buildTable(coords, style.palette),
+        // 座子是这座沙盘自己的样式的那一只
+        stand: standFor(scene.style).build(coords, style.palette),
       };
     })();
     return made;
@@ -181,7 +192,7 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
     // 地形板：上表面 横格 × 竖格 × 2，四边的切面（横格 + 竖格）× 4；两个网格
     const { sx, sz } = terrainGrid(t.R.coords);
     expect(drawn(t.terrain.group)).toEqual({ calls: 2, triangles: sx * sz * 2 + (sx + sz) * 4 });
-    expect(drawn(t.stand.group).triangles).toBe(STAND_TRIANGLES);
+    expect(drawn(t.stand.group).triangles).toBe(standFor(t.R.scene.style).triangles);
     for (const tier of TIERS) {
       expect(drawn(t.mists[tier].group)).toEqual({ calls: QUALITY[tier].mistLayers, triangles: QUALITY[tier].mistLayers * MIST_TRIANGLES_PER_LAYER });
     }
@@ -277,7 +288,7 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
   });
 
   // 云气和座子木头上的反光都不受灯照：夜里要有人把它们压暗（view.ts 的 applyLight 照 rig.ts 的 lightDim 给的几成来压）。
-  it('云气换颜色、压暗：每一层都跟着，压的是线性的光；压到 1 就是原来的颜色。座子的木头：反光跟着压，压到 1 是白天的 0.55', { timeout: 120_000 }, async () => {
+  it('云气换颜色、压暗：每一层都跟着，压的是线性的光；压到 1 就是原来的颜色。座子的木头：反光跟着压，压到 1 是这种样式白天的那个数（宋代青绿设色 0.55，彩绘地形模型 0.4）', { timeout: 120_000 }, async () => {
     const t = await table();
     const style = styleFor(t.R.scene.style);
     for (const tier of TIERS) {
@@ -301,11 +312,14 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
       t.mists[tier].setColor(style.palette.mist, 1);
       for (const colour of colours()) expect(colour.equals(usual)).toBe(true);
     }
-    expect(t.stand.wood.envMapIntensity).toBe(0.55);
+    const shine = standFor(t.R.scene.style).shine;
+    // 宋代青绿设色的数守在这里（0.55，压到 0.26 是 0.143）；别的样式照它自己的数
+    if (t.R.scene.style === 'song-qinglv') expect([shine, Number((shine * 0.26).toFixed(3))]).toEqual([0.55, 0.143]);
+    expect(t.stand.wood.envMapIntensity).toBe(shine);
     t.stand.setDim(0.26);
-    expect(t.stand.wood.envMapIntensity).toBeCloseTo(0.143, 6);
+    expect(t.stand.wood.envMapIntensity).toBeCloseTo(shine * 0.26, 6);
     t.stand.setDim(1);
-    expect(t.stand.wood.envMapIntensity).toBe(0.55);
+    expect(t.stand.wood.envMapIntensity).toBe(shine);
   });
 
   it(`减配的一档：每一节、从近到远，一个画面的三角形数不超过 ${withCommas(TRIANGLES_MAX)}，而且比完整的一档少`, { timeout: 120_000 }, async () => {
@@ -416,14 +430,27 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
     const places = found.map((texture) => texture.where);
     expect(places.some((where) => where.startsWith('水面：') && where.includes('编译前塞进去的 uniform'))).toBe(true);
     expect(places.filter((where) => where.startsWith('云气') && where.includes(' 的 uniform ')).length).toBe((FULL_QUALITY.mistLayers + REDUCED_QUALITY.mistLayers) * 2);
-    // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）没有小模型，也就没有小模型的贴图；别的沙盘两档各至少一张
-    if (bareTable(key)) {
-      expect(places.filter((where) => where.startsWith('小模型')).length).toBe(0);
-    } else {
-      expect(places.filter((where) => where.startsWith('小模型（完整）')).length).toBeGreaterThanOrEqual(1);
-      expect(places.filter((where) => where.startsWith('小模型（减配）')).length).toBeGreaterThanOrEqual(1);
+    // 小模型的贴图，照造出来的模型问，不照是哪一座沙盘：这一档的模型里有哪个网格的材质带着贴图（材质上挂着一张 map），
+    // 这一档至少找到一张小模型的贴图；一种带贴图的材质也没有用到的（只摆了素色的房屋和树的沙盘），这一档一张也没有
+    const textured = { full: usesTexturedMaterial(t.models.full.group), reduced: usesTexturedMaterial(t.models.reduced.group) };
+    for (const tier of TIERS) {
+      const count = places.filter((where) => where.startsWith(`小模型（${TIER_NAME[tier]}）`)).length;
+      if (textured[tier]) expect(count, `${TIER_NAME[tier]}：模型用了带贴图的材质`).toBeGreaterThanOrEqual(1);
+      else expect(count, `${TIER_NAME[tier]}：模型没有用带贴图的材质`).toBe(0);
     }
-    expect(places.filter((where) => where.startsWith('座子：')).length).toBeGreaterThanOrEqual(3);
+    // 两档用的是同一批材质的名字：要么都带贴图，要么都不带
+    expect(textured.reduced).toBe(textured.full);
+    // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）没有小模型，也就没有带贴图的材质、没有小模型的贴图
+    if (bareTable(key)) {
+      expect(textured).toEqual({ full: false, reduced: false });
+      expect(places.filter((where) => where.startsWith('小模型')).length).toBe(0);
+    }
+    // 摆着沙盘程序自己带着的、用贴图的零件（城墙的砖、瓦顶、茅草顶、石头）的沙盘：模型一定带着贴图
+    if (t.R.scene.things.some((thing) => ['wall', 'gate', 'tower', 'pavilion', 'hall-group', 'house'].includes(thing.kind))) expect(textured).toEqual({ full: true, reduced: true });
+    // 座子是这座沙盘自己的样式的那一只：它的贴图至少是那种样式的那个数（宋代青绿设色的装裱和座子 3 张，彩绘地形模型的匣子 2 张）
+    expect(standFor(t.R.scene.style).textures).toBeGreaterThanOrEqual(2);
+    if (t.R.scene.style === 'song-qinglv') expect(standFor(t.R.scene.style).textures).toBe(3);
+    expect(places.filter((where) => where.startsWith('座子：')).length).toBeGreaterThanOrEqual(standFor(t.R.scene.style).textures);
   });
 });
 

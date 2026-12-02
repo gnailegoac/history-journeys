@@ -56,3 +56,17 @@ export function meshHeightAt(samplers: GroundSamplers, coords: FrameCoords): (x:
     return d + (c - d) * (1 - u) + (b - d) * (1 - v);
   };
 }
+
+/** 一座沙盘的地形板算过一遍就记着（顶点的高度用到时才算）：题签的点每一帧都可能来问。 */
+const PLATES = new WeakMap<GroundSamplers, (x: number, z: number) => number>();
+
+/**
+ * 立在地上的东西脚下的地面有多高（海拔，米）。平常是高程；样式写了 onPlate（internal.ts 的 StageStyle）的沙盘上
+ * 是画出来的地形板的上表面——读者看见的地面是那一块板，小的模型要立在它上面。
+ */
+export function standHeightM(samplers: GroundSamplers, coords: FrameCoords, onPlate: boolean | undefined, x: number, z: number): number {
+  if (!onPlate) return samplers.height(x, z);
+  let plate = PLATES.get(samplers);
+  if (!plate) PLATES.set(samplers, (plate = meshHeightAt(samplers, coords)));
+  return plate(x, z);
+}

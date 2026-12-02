@@ -16,11 +16,35 @@ import type { FrameCoords } from '../../src/domain/sceneGeo';
 import { existsAt, sectionInfo } from '../../src/domain/sceneText';
 import type { StillManifest, StillShape } from '../../src/domain/stills';
 import type { LngLat } from '../../src/domain/types';
+import { FAMILIES } from '../../src/stage/families';
 import { gridOf } from '../../src/stage/ground/grid';
 import { STYLES } from '../../src/stage/styles';
+import { TOWN_BUILT, TOWN_PARAMS } from '../../src/stage/three/families/town/params';
 import { COLOUR_PSNR_MIN, COLOUR_PSNR_MIN_ROUTE, PICTURE_EDGE_MAX, STILL_MAX_BYTES, TABLE_FILES_MAX_BYTES, edgeTooLong, kilobytes, megabytes, psnrTooLow, stillTooBig, tableFiles } from './budgetRules';
 import { anything, bool, checkShape, has, list, lngLat, number, numberIn, object, oneOf, optional, readJson, record, strict, tagged, text, union, violation } from './shape';
 import type { ContentFiles, FileSizes, Shape, Violation } from './shape';
+import { STYLE_LIFTS } from './styleLifts';
+
+/**
+ * 按家分块的零件里，参数表在那一家自己的文件夹里的（src/domain/sceneKinds.ts 的 THING_PARAMS 里只给它们留着空行）：
+ * 哪一家，它的表，和它“现在造得出来的”那一份。校验照这里查参数，也照这里挡住先起了名字、还没有造的种类、样子和树。
+ * 添一家有自己的表的，在这里添一行。
+ */
+export interface FamilyTable {
+  /** 登记表（src/stage/families.ts）里这一家的名字。 */
+  family: string;
+  params: Readonly<Record<string, Record<string, ParamType>>>;
+  built: {
+    /** 造得出来的摆件：must 是非写不可的参数，words 是“几个词里选一个”的参数里造得出来的那几个词。 */
+    things: Readonly<Record<string, { must: readonly string[]; words: Readonly<Record<string, readonly string[]>> } | undefined>>;
+    /** 种得出来的树（点缀 trees 的 type）。 */
+    trees: readonly string[];
+  };
+}
+export const FAMILY_TABLES: readonly FamilyTable[] = [{ family: 'town', params: TOWN_PARAMS, built: TOWN_BUILT }];
+
+/** kind 这种摆件要是哪一家自己带着参数表的：那一家的那一行。不是就没有。 */
+const familyTableOf = (kind: string, tables: readonly FamilyTable[]): FamilyTable | undefined => tables.find((table) => Object.hasOwn(table.params, kind));
 
 /**
  * 场景文件的 style 能写哪几种（规则 10）：样式的登记表（src/stage/styles.ts）里每一行的名字。
@@ -212,14 +236,17 @@ export function checkSceneShape(data: unknown, file: string): Violation[] {
   return checkShape(data, SCENE, file);
 }
 
-/** 格式通过以后，一个场景文件的规则 10 到 15，外加两处要拿两个数比着看的格式。 */
-export function checkScene(scene: StopScene, file: string, stop: SceneStop, files: ContentFiles, sizes: FileSizes = {}): Violation[] {
+/**
+ * 格式通过以后，一个场景文件的规则 10 到 15，外加两处要拿两个数比着看的格式。
+ * lifts 是每一种整套的样式的沙盘上摆得了哪几种摆件（不写就是照登记表里的样式算出来的那一张，./styleLifts.ts）：测试交编出来的。
+ */
+export function checkScene(scene: StopScene, file: string, stop: SceneStop, files: ContentFiles, sizes: FileSizes = {}, lifts: Readonly<Record<string, readonly string[]>> = STYLE_LIFTS): Violation[] {
   return [
     ...checkSceneNumbers(scene, file),
     ...checkSceneFile(scene, file, stop, files, sizes),
     ...checkSceneExtent(scene, file),
     ...checkSceneGrounds(scene, file, stop.sourceIds, stop.status),
-    ...checkSceneParts(scene, file),
+    ...checkSceneParts(scene, file, lifts[scene.style]),
     ...checkSceneSections(scene, file, stop.headings, stop.status),
     ...checkSceneStrips(scene, file),
     ...checkSceneNight(scene, file),
@@ -534,8 +561,16 @@ const POINTABLE_TEXT = '摆件、点缀、地名点、河、急滩、远处';
  * 参数都在这种零件的参数表里，类型对；位置按这种零件的写法写了；城门写了 on；on 指的东西存在、种类对，
  * 并且在这样东西有的小节里都有；点缀的位置最多写一种，是这种点缀可以用的写法；
  * 修整的 area 和 inside 正好写一个，inside 指的是一道城墙；急滩最多一处，它的 river 是文件里有的河。
+ * 还有三条跟着样式和“家”走的：一座沙盘只摆它的样式摆得了的摆件（样式给它写了题签抬多高的；lifts 是这种样式摆得了的那几种，
+ * 不写就照登记表里的样式算，样式不在登记表里的不查这一条——规则 10 另说它）；按家分块、自己带着参数表的零件（tables）照那一家的表查参数，
+ * 非写不可的参数（大小）要写；先起了名字、还没有造的种类、样子和树不放行。
  */
-export function checkSceneParts(scene: StopScene, file: string): Violation[] {
+export function checkSceneParts(
+  scene: StopScene,
+  file: string,
+  lifts: readonly string[] | undefined = STYLE_LIFTS[scene.style],
+  tables: readonly FamilyTable[] = FAMILY_TABLES,
+): Violation[] {
   const out: Violation[] = [];
   const bad = (field: string, problem: string) => out.push(violation(13, file, field, problem));
   const headings = scene.sections.map((section) => section.heading);
@@ -588,7 +623,39 @@ export function checkSceneParts(scene: StopScene, file: string): Violation[] {
       bad(`${at}.kind`, `${what}的 kind 是“${String(thing.kind)}”，零件库里没有这一种；有的是：${THING_KINDS.join('、')}`);
       return;
     }
-    params(thing.params, THING_PARAMS[thing.kind], `${at}.params`, `${thing.kind} 这种零件`);
+    // 参数表：按家分块、自己带着表的照那一家的表，别的照 THING_PARAMS
+    const own = familyTableOf(thing.kind, tables);
+    // 这种样式的沙盘上摆得了的才能摆：样式没有给它写题签抬多高的种类（别的样式自己的房屋），题签没有地方落。
+    // 先起了名字、那一家还没有造的，哪一种样式也抬不起来：只说那一家的一句（下面）
+    const unbuilt = !!own && !own.built.things[thing.kind];
+    if (lifts && !lifts.includes(thing.kind) && !unbuilt) {
+      bad(`${at}.kind`, `${what}是 ${thing.kind}：样式“${scene.style}”的沙盘上摆不了这一种（这种样式没有给它写题签抬多高）；这种样式的沙盘上摆得了的是：${lifts.join('、')}`);
+    }
+    params(thing.params, own ? own.params[thing.kind] : THING_PARAMS[thing.kind], `${at}.params`, `${thing.kind} 这种零件`);
+    if (own) {
+      const built = own.built.things[thing.kind];
+      const builtKinds = Object.keys(own.built.things).filter((kind) => own.built.things[kind]);
+      if (!built) {
+        bad(`${at}.kind`, `${what}是 ${thing.kind}：这一种先起了名字，造它的程序还没有写，现在摆不了；${own.family} 这一家现在造得出来的是：${builtKinds.join('、')}`);
+      } else {
+        // 大小是场景里写的，程序里没有默认的：非写不可的参数一个不能少
+        // 写了的得是一个大小：大于 0；几层是整数（写成 0 的话造出来没有屋身，题签悬在地面上）
+        for (const name of built.must) {
+          const value = thing.params?.[name];
+          if (value === undefined) bad(`${at}.params.${name}`, `${what}是 ${thing.kind}，必须写 ${name}：它多大是场景里写的，程序里没有默认的大小`);
+          else if (typeof value === 'number' && !(value > 0)) bad(`${at}.params.${name}`, `${what}的 ${name} 写的是 ${value}：它是一个大小，要大于 0`);
+          else if (name === 'storeys' && typeof value === 'number' && !Number.isInteger(value)) bad(`${at}.params.${name}`, `${what}的 storeys 写的是 ${value}：几层要写整数`);
+        }
+        // “几个词里选一个”的参数：表里有、还没有造的词不放行
+        for (const [name, words] of Object.entries(built.words)) {
+          const value = thing.params?.[name];
+          const declared = own.params[thing.kind][name];
+          if (typeof value === 'string' && Array.isArray(declared) && declared.includes(value) && !words.includes(value)) {
+            bad(`${at}.params.${name}`, `${what}的 ${name} 写的是“${value}”：这个样子先起了名字，还没有造；现在造得出来的是：${words.join('、')}`);
+          }
+        }
+      }
+    }
     // 浅色的院子画在平的地面上：顺着山坡的院落一级一级的，画不了
     if (thing.kind === 'hall-group' && thing.params?.paleYard === true && thing.params.terraced === true) {
       bad(`${at}.params.paleYard`, `${what}顺着山坡（terraced），不能再写 paleYard：浅色的院子只画在平地上的院落里`);
@@ -662,8 +729,18 @@ export function checkSceneParts(scene: StopScene, file: string): Violation[] {
       return;
     }
     params(rule.params, DRESSING_PARAMS[rule.kind], `${at}.params`, `${rule.kind} 这种点缀`);
+    // 树的 type 里先起了名字、还没有造的（登记表里归自己带着表的那一家管、那一家还种不出来的）不放行
+    if (rule.kind === 'trees' && typeof rule.params?.type === 'string') {
+      const type = rule.params.type;
+      for (const table of tables) {
+        const held = FAMILIES.find((family) => family.name === table.family)?.holds ?? [];
+        if (held.includes(`trees:${type}`) && !table.built.trees.includes(type)) {
+          bad(`${at}.params.type`, `${what}的 type 写的是“${type}”：这种树先起了名字，还没有造；${table.family} 这一家现在种得出来的是：${table.built.trees.join('、')}`);
+        }
+      }
+    }
 
-    const written = (['inside', 'area', 'line', 'at'] as const).filter((key) => rule[key] !== undefined);
+    const written =(['inside', 'area', 'line', 'at'] as const).filter((key) => rule[key] !== undefined);
     const allowed = DRESSING_WHERE[rule.kind];
     if (written.length > 1) {
       bad(at, `${what}的位置写了 ${written.join('、')} ${written.length} 种，最多写一种`);

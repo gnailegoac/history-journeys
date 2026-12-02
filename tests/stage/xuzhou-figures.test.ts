@@ -166,7 +166,7 @@ describe('徐州：每一节要看的东西在画面上够不够大', () => {
       const { thing, rule } = itemOf(subject);
       // 跟着一座小建筑整组放大的用那一组的类；别的摆件照 liftClass；点缀按种类
       const group = groups.find((g) => g.members.includes(subject.id));
-      const real = group?.cls ?? (thing ? liftClass(thing, scene) : rule ? dressingClass(rule) : null);
+      const real = group?.cls ?? (thing ? liftClass(thing, scene, style) : rule ? dressingClass(rule) : null);
       expect(subject.cls, `“${subject.section}”里的${subject.name}`).toBe(real);
     }
   });

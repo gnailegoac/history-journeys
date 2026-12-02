@@ -28,12 +28,13 @@ import { meshHeightAt } from '../../src/stage/three/meshHeight';
 import { MIST_TRIANGLES_PER_LAYER } from '../../src/stage/three/mist';
 import { FULL_QUALITY, REDUCED_QUALITY } from '../../src/stage/three/quality';
 import { styleFor } from './support/styles';
-import { STAND_TRIANGLES } from '../../src/stage/three/style/song-qinglv/stand';
 import { terrainGrid } from '../../src/stage/three/terrainMesh';
 import { DRY_WATER_TRIANGLES, WATER_TRIANGLES } from '../../src/stage/three/water';
 import { TRIANGLES_MAX, TRIANGLES_WARN, sweepDistances } from './support/budgets';
+import { MADE_FILES_PENDING } from '../support/pendingTables';
 import { bareTable, realScene, realSceneKeys } from './support/realScenes';
 import type { RealScene } from './support/realScenes';
+import { standFor } from './support/stands';
 
 // 预算（最多多少个三角形、过了多少提醒一声）和 D 扫哪些数，都只在 tests/stage/support/budgets.ts 写一次。
 // 正好等于预算算过，多一个就不过。
@@ -100,13 +101,13 @@ describe.each(realSceneKeys())('%s 的小模型', (key) => {
     return have;
   };
 
-  /** 小模型以外的三角形：地形板、水面、云气、座子。 */
+  /** 小模型以外的三角形：地形板、水面、云气、座子（这座沙盘自己的样式的那一只）。 */
   const fixed = (R: RealScene, levelM: number, quality: Quality): number => {
     const { sx, sz } = terrainGrid(R.coords);
     const terrain = sx * sz * 2 + (sx + sz) * 4;
     const normal = R.scene.water.levels.values.normal;
     const dryPlane = levelM > normal + 0.01 && R.ground.dry.some((v) => v === 1) ? DRY_WATER_TRIANGLES : 0;
-    return terrain + WATER_TRIANGLES + dryPlane + quality.mistLayers * MIST_TRIANGLES_PER_LAYER + STAND_TRIANGLES;
+    return terrain + WATER_TRIANGLES + dryPlane + quality.mistLayers * MIST_TRIANGLES_PER_LAYER + standFor(R.scene.style).triangles;
   };
 
   it.each([FULL_QUALITY, REDUCED_QUALITY])('$tier：每一节的模型都造得出来，镜头远远近近都没有坏掉的数', { timeout: 30_000 }, async (quality) => {
@@ -194,7 +195,7 @@ describe.each(realSceneKeys())('%s 的小模型', (key) => {
       const { sx, sz } = terrainGrid(coords);
       lines.push(
         `${key}（${quality.tier === 'full' ? '完整的一档' : '减配的一档'}）一个画面的三角形数`,
-        `  地形板 ${fmt(sx * sz * 2 + (sx + sz) * 4)}（${sx} × ${sz} 格），水面 ${WATER_TRIANGLES}（大水时多 ${DRY_WATER_TRIANGLES}），云气 ${quality.mistLayers * MIST_TRIANGLES_PER_LAYER}，座子 ${STAND_TRIANGLES}`,
+        `  地形板 ${fmt(sx * sz * 2 + (sx + sz) * 4)}（${sx} × ${sz} 格），水面 ${WATER_TRIANGLES}（大水时多 ${DRY_WATER_TRIANGLES}），云气 ${quality.mistLayers * MIST_TRIANGLES_PER_LAYER}，座子 ${standFor(scene.style).triangles}`,
       );
       for (const section of scene.sections) {
         const cam = section.camera;
@@ -257,12 +258,14 @@ describe.each(realSceneKeys())('%s 的小模型', (key) => {
 });
 
 describe('一样东西也没有摆的沙盘（还在做的，先只有地面）', () => {
-  it('只能是还在做的：在“还没做出来”的表里才算数，不在表里的停下来说；摆了东西的沙盘不是', () => {
+  it('content/ 里一座也没有；要有，只能是还在做的：在“还没做出来”的表里才算数，不在表里的停下来说；摆了东西的沙盘不是，在不在表里都不是', () => {
     const keys = realSceneKeys();
     const bare = keys.filter((key) => bareTable(key));
-    // 现在是魏玛的那一座；它摆上房屋以后这张单子就空了
-    expect(bare).toEqual(['goethe/weimar-1']);
-    // 表是空的（发布出去的网站上就是这样）：一样东西也没有摆的沙盘过不去
+    // content/ 里现在没有这样的沙盘：每一座都摆着东西（魏玛的那一座摆上了它的头一座房屋）
+    expect(bare).toEqual([]);
+    // 还在做的那一座（在“还没做出来”的表里）也摆着东西：在不在表里，不决定它是不是“一样东西也没有摆”
+    for (const key of MADE_FILES_PENDING) expect(bareTable(key), key).toBe(false);
+    // 表是空的（发布出去的网站上就是这样）：一样东西也没有摆的沙盘过不去（哪一天又有了这样的一座，这一句照旧查它）
     for (const key of bare) expect(() => bareTable(key, [])).toThrow(/发布出去的沙盘上不能什么也没有/);
     // 摆了东西的沙盘不看那张表
     expect(bareTable('su-shi/xuzhou', [])).toBe(false);

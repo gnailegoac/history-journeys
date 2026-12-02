@@ -17,7 +17,8 @@ import type { StripInput } from '../overlay/types';
 import { wholeStyle } from './style';
 import type { StageInsets } from '../types';
 import type { FigureClass, LightSpec, StageStyle, StandStyle, TableStyle } from './internal';
-import { equivalentDistance, figureGroups, figureNow, figureTimes, liftClass, type FigureGroup } from './kit/figure';
+import { equivalentDistance, figureGroups, figureNow, figureTimes, kindFigure, liftClass, type FigureGroup } from './kit/figure';
+import { standHeightM } from './meshHeight';
 import { distSeg } from './kit/util';
 
 // 折算过的远近 D 怎么算在 kit/figure.ts（它不碰 three）；镜头这一边也从这里取，别处说“rig.ts 的 equivalentDistance”就是它。
@@ -368,8 +369,8 @@ function groupWith(id: string, groups: FigureGroup[]): FigureGroup | undefined {
 }
 
 /** 这样摆件的大小跟着哪一类变：跟着一座小建筑整组放大的用那一组的类，别的照 liftClass。 */
-function classOf(thing: SceneThing, scene: StopScene, groups: FigureGroup[]): FigureClass | null {
-  return groupWith(thing.id, groups)?.cls ?? liftClass(thing, scene);
+function classOf(thing: SceneThing, scene: StopScene, style: StageStyle, groups: FigureGroup[]): FigureClass | null {
+  return groupWith(thing.id, groups)?.cls ?? liftClass(thing, scene, style);
 }
 
 /** 抬高怎么算（见 liftOf）；groups 是这座沙盘上整组放大的小建筑，算一次传进来。 */
@@ -380,10 +381,11 @@ function liftIn(id: string, scene: StopScene, style: StageStyle, D: number, grou
   let thing = byId(id);
   while (thing && !seen.has(thing.id)) {
     seen.add(thing.id);
-    const cls = classOf(thing, scene, groups);
-    // 这一类模型另写了数的（墙顶上的棚子）用它自己的；乘的倍数还是照 cls（整组放大的跟着那一组）
-    const own = liftClass(thing, scene);
-    const base = (own ? style.stripLiftByClass?.[own] : undefined) ?? style.stripLift[thing.kind];
+    const cls = classOf(thing, scene, style, groups);
+    // 这一类模型另写了数的（墙顶上的棚子）用它自己的；乘的倍数还是照 cls（整组放大的跟着那一组）。
+    // 样式里照这一样东西自己算的（style.kinds：沙盘程序自己不造的那些种）排在按种类写的那个数前面；哪里都没写的是 0（校验不让这样的东西摆上沙盘）
+    const own = liftClass(thing, scene, style);
+    const base = (own ? style.stripLiftByClass?.[own] : undefined) ?? kindFigure(thing, style)?.lift ?? style.stripLift[thing.kind] ?? 0;
     lift += base * (cls ? figureTimes(style, cls, D) : 1);
     if (!thing.on || BESIDE_HOST.includes(thing.kind)) break;
     thing = byId(thing.on);
@@ -410,9 +412,13 @@ function spreadWith(id: string, [x, z]: Vec2, coords: FrameCoords, style: StageS
   return [gx + (x - gx) * spread, gz + (z - gz) * spread];
 }
 
-/** 沙盘里 [x, z] 这一点脚下多高。取地面和平时水面里高的那个（河上的点落在水面上，不落在河床上）。 */
-function footY([x, z]: Vec2, scene: StopScene, ground: GroundSamplers, coords: FrameCoords): number {
-  return coords.y(Math.max(ground.height(x, z), scene.water.levels.values.normal ?? -Infinity));
+/**
+ * 沙盘里 [x, z] 这一点脚下多高。取地面和平时水面里高的那个（河上的点落在水面上，不落在河床上）。
+ * onPlate：题签指着的点在样式写了 onPlate 的沙盘上落在画出来的地形板上（模型立在那里，见 meshHeight.ts 的 standHeightM）；
+ * 给镜头凑画面用的点不传它，照旧取高程。
+ */
+function footY([x, z]: Vec2, scene: StopScene, ground: GroundSamplers, coords: FrameCoords, onPlate?: boolean): number {
+  return coords.y(Math.max(standHeightM(ground, coords, onPlate, x, z), scene.water.levels.values.normal ?? -Infinity));
 }
 
 /** 沙盘里的一点 [x, z] 抬高 lift 以后的位置。 */
@@ -452,7 +458,7 @@ function spotOf(strip: SceneStrip, scene: StopScene, ground: GroundSamplers, coo
   const lift = liftIn(strip.of, scene, style, D, groups);
   const seat = strip.at ? null : seatOf(strip.of, scene, coords);
   const at = spreadWith(strip.of, seat ?? coords.toLocal(stripPoint(scene, strip)), coords, style, D, groups);
-  const foot = footY(at, scene, ground, coords);
+  const foot = footY(at, scene, ground, coords, style.onPlate);
   return { id: strip.id, at: [at[0], foot + lift, at[1]], footY: lift > 0 ? foot : null, far: scene.far.some((f) => f.id === strip.of) };
 }
 

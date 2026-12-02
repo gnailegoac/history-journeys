@@ -14,7 +14,8 @@ import * as THREE from 'three';
 import type { SceneDressing } from '../../../domain/scene';
 import type { Vec2, Vec3 } from '../../ground/types';
 import type { FigureClass, KitContext } from '../internal';
-import { figureGroups, liftClass } from './figure';
+import { standHeightM } from '../meshHeight';
+import { figureGroups, kindFigure, liftClass } from './figure';
 import type { TreeKind } from './families';
 import { FIG_TREE, FIG_TREE_DOT, FIG_TREE_FINE } from './figureMaterial';
 import type { TreeColours } from './materials';
@@ -71,7 +72,7 @@ const DROWN_FROM_M = 1;
 /** 水漫不到的树，“水面到多高它开始缩”写这个数（沙盘里的高度，水到不了这么高）。 */
 export const NEVER_WET = 1e6;
 
-type TreeType = 'mixed' | 'pine' | 'willow' | 'fruit' | 'bamboo' | 'cypress';
+type TreeType = 'mixed' | 'pine' | 'willow' | 'fruit' | 'bamboo' | 'cypress' | 'orchard' | 'avenue' | 'wood';
 /** 沙盘程序自己会种的几种；别的是按家分块的。 */
 const CORE_TYPES: readonly TreeType[] = ['mixed', 'pine', 'willow', 'fruit'];
 
@@ -101,7 +102,8 @@ function makePlanter(ctx: KitContext, survey: Survey, colours: TreeColours): Pla
       for (const w of survey.walls.values()) if (ringDistance(w.ring, x, z) < 110) return false;
       return true;
     },
-    y: (x, z) => coords.y(samplers.height(x, z)),
+    // 样式写了 onPlate 的沙盘上，树也立在画出来的地形板上（../meshHeight.ts 的 standHeightM）
+    y: (x, z) => coords.y(standHeightM(samplers, coords, ctx.style.onPlate, x, z)),
     colour(type, rnd) {
       const slim = ctx.kit?.trees?.[type];
       if (slim) return ctx.style.palette[slim.colour];
@@ -251,7 +253,10 @@ function plantBeside(pl: Planter, ctx: KitContext, rule: number, at: Vec2, front
       const x = at[0] + (front[0] * Math.cos(a) - front[1] * Math.sin(a)) * d;
       const z = at[1] + (front[0] * Math.sin(a) + front[1] * Math.cos(a)) * d;
       if (ctx.samplers.edge(x, z) < 20) continue;
-      pl.put({ kind: 'spot', rule, x, y: pl.y(x, z) - 1, z, s: (0.9 + rnd() * 0.4) * size, ry: rnd() * 6.28, color: pl.colour(type, rnd) });
+      // 按家分块的树照那一家的种法（和一个点四周的种法一样认它）；别的是细做的一棵
+      const slim = pl.slim(type);
+      if (slim) pl.putSlim('spot', rule, slim, x, z, rnd);
+      else pl.put({ kind: 'spot', rule, x, y: pl.y(x, z) - 1, z, s: (0.9 + rnd() * 0.4) * size, ry: rnd() * 6.28, color: pl.colour(type, rnd) });
       break;
     }
   }
@@ -300,7 +305,7 @@ const FEATURE_SIZE = { house: { halfWide: 19, tall: 26 }, pavilion: { halfWide: 
 const DOT_GROW = 1.3;
 
 /**
- * 哪几座小建筑是题签指着要人看的（地上单座的屋、亭），各在哪一节、从哪边看。
+ * 哪几座小建筑是题签指着要人看的（地上单座的屋、亭，和样式里写了占一块地的单座的房屋），各在哪一节、从哪边看。
  * 它们远了放大好几倍，就为了让人认出来；山上的杂树只是表示山林，随手种的，不该正好挡在它前面。
  */
 function featured(ctx: KitContext): Featured[] {
@@ -310,15 +315,18 @@ function featured(ctx: KitContext): Featured[] {
     for (const id of section.strips) {
       const of = scene.strips.find((s) => s.id === id)?.of;
       const thing = scene.things.find((t) => t.id === of);
-      if (!thing || !thing.at || thing.on || (thing.kind !== 'house' && thing.kind !== 'pavilion')) continue;
-      const cls = liftClass(thing, scene);
+      if (!thing || !thing.at || thing.on) continue;
+      // 沙盘程序自己造的屋、亭照上面的尺寸；样式里给它写了一块的（别家造的单座的房屋，style.kinds）：宽照那一块，高照题签抬的高
+      const own = kindFigure(thing, style);
+      const size = thing.kind === 'house' || thing.kind === 'pavilion' ? FEATURE_SIZE[thing.kind] : own?.plot && { halfWide: own.plot.halfX, tall: own.lift };
+      if (!size) continue;
+      const cls = liftClass(thing, scene, style);
       const grow = cls ? Math.max(1, style.figure.rules[cls].maxTimes) : 1;
       const [x, z] = coords.toLocal(thing.at);
       const b = (section.camera.bearing * Math.PI) / 180;
       const p = (section.camera.pitch * Math.PI) / 180;
-      const size = FEATURE_SIZE[thing.kind];
       out.push({
-        foot: [x, coords.y(samplers.height(x, z)) - 1, z],
+        foot: [x, coords.y(standHeightM(samplers, coords, style.onPlate, x, z)) - 1, z],
         halfWide: size.halfWide * grow,
         tall: size.tall * grow,
         // 和镜头那一边（rig.ts）是同一套方向
@@ -348,11 +356,11 @@ function hides(t: Tree, features: Featured[]): boolean {
 export function plantTrees(ctx: KitContext, survey: Survey, colours: TreeColours): Tree[] {
   const pl = makePlanter(ctx, survey, colours);
   const groups = figureGroups(ctx.scene, ctx.style);
-  /** 这条规则要是跟着一座单座的屋：那座屋在哪、正面朝哪边。 */
+  /** 这条规则要是跟着一座单座的屋（沙盘程序自己造的屋，或者样式里写了占一块地的单座的房屋）：那座屋在哪、正面朝哪边。 */
   const houseOf = (id: string): { at: Vec2; front: Vec2 } | null => {
     const group = groups.find((g) => g.members.includes(id));
     const main = group ? ctx.scene.things.find((t) => t.id === group.main) : undefined;
-    if (!main || main.kind !== 'house' || !main.at) return null;
+    if (!main || !main.at || (main.kind !== 'house' && !kindFigure(main, ctx.style)?.plot)) return null;
     const at = ctx.coords.toLocal(main.at);
     const ry = houseRy(ctx, main, at[0], at[1]);
     return { at, front: [Math.sin(ry), Math.cos(ry)] };

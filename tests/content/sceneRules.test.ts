@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest';
 import type { BakedGroundManifest } from '../../src/domain/bakedGround';
-import type { StopScene } from '../../src/domain/scene';
+import type { SceneDressing, SceneThing, StopScene } from '../../src/domain/scene';
 import { farEdgePoint, frameCoords } from '../../src/domain/sceneGeo';
 import type { StillManifest } from '../../src/domain/stills';
 import { realSceneFile, realSceneKeys } from '../stage/support/realScenes';
@@ -25,8 +25,9 @@ import { SHORE_ABOVE_LOWEST_M, SHORE_UNDER_NORMAL_M } from '../../src/stage/thre
 import type { Source } from '../../src/domain/types';
 import { STYLES } from '../../src/stage/styles';
 import { bakedPictureSize, checkBakedGround, checkScene, checkSceneNight, checkSceneShape, checkSceneStrips, checkSectionStills, FAR_STRIP_AT_MAX_M, MADE_FILES_REQUIRED, MOON_ALTITUDE, OUTLINE_SECTIONS, SHORE_ROCKS_NEED_M, STILL_MAX_BYTES, TERRAIN_MAX_BYTES, textWidth, unsureProblem, WORDS_MAX } from './sceneRules';
-import { STYLE_CHOICES, STYLE_IDS, checkSceneFile, styleChoices } from './sceneRules';
-import type { Measured } from './sceneRules';
+import { FAMILY_TABLES, STYLE_CHOICES, STYLE_IDS, checkSceneFile, checkSceneParts, styleChoices } from './sceneRules';
+import type { FamilyTable, Measured } from './sceneRules';
+import { STYLE_LIFTS } from './styleLifts';
 import type { FileSizes, Violation } from './shape';
 
 const texts = import.meta.glob<string>('./fixtures/**/*.{json,md}', { query: '?raw', import: 'default', eager: true });
@@ -384,7 +385,16 @@ describe('规则 10 场景文件', () => {
     // 登记表里的一行现在可以没有 load——只有全程沙盘用的样式，站点沙盘写不了——所以只对整套的行这样查；没有 load 的行在下一条）
     const wholes = STYLE_CHOICES.filter((one) => one.whole).map((one) => one.id);
     expect(wholes).toContain('song-qinglv');
-    for (const id of wholes) expect(looseProblems<{ style: string }>((scene) => (scene.style = id))).toEqual([]);
+    // 认的是样式的名字（规则 10 没有话说）。这份样本摆的是宋代青绿设色的摆件：换成它自己的样式一处问题也没有；
+    // 换成别的整套的样式，规则 10 照旧没有话说，说话的只有规则 13——那种样式的沙盘上摆不了这几样（每一样一句，别的一处也没有）
+    const own = (JSON.parse(GOOD[SCENE]) as StopScene).style;
+    expect(wholes).toContain(own);
+    for (const id of wholes) {
+      const found = looseProblems<{ style: string }>((scene) => (scene.style = id));
+      expect(found.filter((line) => line.startsWith('10 ')), id).toEqual([]);
+      if (id === own) expect(found, id).toEqual([]);
+      else expect(found, id).toEqual((JSON.parse(GOOD[SCENE]) as StopScene).things.flatMap((thing, i) => (STYLE_LIFTS[id].includes(thing.kind) ? [] : [`13 things[${i}].kind`])));
+    }
     // 这张表就是照登记表说的：名字一样，有 load 的是整套的
     expect(STYLE_CHOICES).toEqual(STYLES.map((row) => ({ id: row.id, whole: row.load !== undefined })));
   });
@@ -2160,5 +2170,153 @@ describe('黄州的城添的几种写法：青苗的田、浅色的院子、照�
     expect(sceneProblems((s) => (s.sections[1].mist = 1.2))).toEqual(['0 sections[1].mist']);
     expect(sceneProblems((s) => (s.sections[1].mist = -0.1))).toEqual(['0 sections[1].mist']);
     expect(looseProblems<{ sections: { mist: unknown }[] }>((s) => (s.sections[1].mist = 'none'))).toEqual(['0 sections[1].mist']);
+  });
+});
+
+describe('规则 13 零件：一座沙盘只摆它的样式摆得了的摆件；按家分块、自己带着参数表的零件', () => {
+  const GROUNDS = { class: 'schematic', basis: '测试里添的。', sourceIds: [] } as const;
+  /** 合格样本的场景，换一种样式，再添几样。添的东西排在原来的后面。 */
+  const sceneWith = (style: string, things: Partial<SceneThing>[] = [], dressing: Partial<SceneDressing>[] = []): StopScene => {
+    const scene = JSON.parse(GOOD[SCENE]) as StopScene;
+    scene.style = style;
+    const at = scene.sections[0].camera.target;
+    scene.things.push(...things.map((more, i) => ({ id: `added-${i}`, name: '添的', kind: 'block', at, ...GROUNDS, sourceIds: [], ...more }) as SceneThing));
+    scene.dressing.push(...dressing.map((more, i) => ({ id: `added-rule-${i}`, name: '添的', kind: 'trees', at, class: 'dressing', basis: '测试里添的。', sourceIds: [], ...more }) as SceneDressing));
+    return scene;
+  };
+  const said = (found: Violation[]): string[] => found.map((v) => `${v.rule} ${v.field}｜${v.problem}`);
+  /** 合格样本里原来有几样摆件、几条点缀：添的东西从这里数起。 */
+  const N = (JSON.parse(GOOD[SCENE]) as StopScene).things.length;
+  const D = (JSON.parse(GOOD[SCENE]) as StopScene).dressing.length;
+  const WHOLE = { lengthM: 10, depthM: 7, storeys: 2 };
+
+  it('每一种整套的样式摆得了哪几种：宋代青绿设色是它的十五种，彩绘地形模型只有 town 这一家造得出来的；两边一种也不重', () => {
+    expect(Object.keys(STYLE_LIFTS).sort()).toEqual(STYLES.filter((row) => row.load).map((row) => row.id).sort());
+    expect(STYLE_LIFTS['song-qinglv']).toHaveLength(15);
+    expect(STYLE_LIFTS['song-qinglv']).toEqual(expect.arrayContaining(['wall', 'gate', 'house', 'hall-group', 'pontoon-bridge', 'grave-mound']));
+    expect(STYLE_LIFTS['painted-relief']).toEqual(['block']);
+    expect(STYLE_LIFTS['song-qinglv'].filter((kind) => STYLE_LIFTS['painted-relief'].includes(kind))).toEqual([]);
+  });
+
+  it('样式摆不了的摆件不放行：头一种样式的房屋写在彩绘地形模型的沙盘上，一样一样都说；单座的房屋（block）写在宋代青绿设色的沙盘上也说；各自的沙盘上不说', () => {
+    // 合格的样本（宋代青绿设色，摆的都是它的摆件）：没有话说
+    expect(checkSceneParts(JSON.parse(GOOD[SCENE]) as StopScene, SCENE)).toEqual([]);
+    // 同一份场景换成彩绘地形模型：每一样摆件都摆不了
+    const moved = said(checkSceneParts(sceneWith('painted-relief'), SCENE));
+    expect(moved).toHaveLength(N);
+    expect(N).toBeGreaterThan(3);
+    moved.forEach((line, i) => {
+      expect(line.startsWith(`13 things[${i}].kind｜`), line).toBe(true);
+      expect(line).toContain('样式“painted-relief”的沙盘上摆不了这一种（这种样式没有给它写题签抬多高）；这种样式的沙盘上摆得了的是：block');
+    });
+    // 一座 house 写在彩绘地形模型的沙盘上：说的就是它
+    const house = said(checkSceneParts(sceneWith('painted-relief', [{ kind: 'house' }]), SCENE));
+    expect(house.at(-1)).toBe(`13 things[${N}].kind｜摆件“added-0”是 house：样式“painted-relief”的沙盘上摆不了这一种（这种样式没有给它写题签抬多高）；这种样式的沙盘上摆得了的是：block`);
+    // 单座的房屋写在彩绘地形模型的沙盘上：它那一样没有话说
+    const own = said(checkSceneParts(sceneWith('painted-relief', [{ params: WHOLE }]), SCENE));
+    expect(own.filter((line) => line.includes(`things[${N}]`))).toEqual([]);
+    // 写在宋代青绿设色的沙盘上：摆不了
+    const foreign = said(checkSceneParts(sceneWith('song-qinglv', [{ params: WHOLE }]), SCENE));
+    expect(foreign).toHaveLength(1);
+    expect(foreign[0].startsWith(`13 things[${N}].kind｜摆件“added-0”是 block：样式“song-qinglv”的沙盘上摆不了这一种`)).toBe(true);
+    // 整份校验也查得到（不是只有直接叫这一条才查）
+    expect(fields(withFile(SCENE, JSON.stringify(sceneWith('song-qinglv', [{ params: WHOLE }]))), 13, SCENE)).toEqual([`things[${N}].kind`]);
+  });
+
+  it('摆得了哪几种是照样式算的，可以交编出来的；样式不在登记表里的不查这一条（规则 10 另说它）', () => {
+    const scene = sceneWith('song-qinglv');
+    const kinds = [...new Set(scene.things.map((thing) => thing.kind))];
+    expect(checkSceneParts(scene, SCENE, kinds)).toEqual([]);
+    const less = said(checkSceneParts(scene, SCENE, kinds.slice(1)));
+    expect(less.length).toBe(scene.things.filter((thing) => thing.kind === kinds[0]).length);
+    for (const line of less) expect(line).toContain(`是 ${kinds[0]}：样式“song-qinglv”的沙盘上摆不了这一种`);
+    expect(checkSceneParts(sceneWith('zz-unknown'), SCENE)).toEqual([]);
+    // checkScene 交进去的那一张
+    const stop = { id: 'river', status: 'complete' as const, sourceIds: null, headings: null };
+    const whole = checkScene(scene, SCENE, stop, GOOD, SIZES, { 'song-qinglv': kinds.slice(1) }).filter((v) => v.rule === 13);
+    expect(whole.length).toBe(less.length);
+  });
+
+  it('town 这一家的摆件照那一家自己的参数表查：不认识的参数、类型不对、不是那几个词里的，各说各的', () => {
+    const problems = (params: SceneThing['params']): string[] => said(checkSceneParts(sceneWith('painted-relief', [{ params }]), SCENE)).filter((line) => line.includes(`things[${N}]`));
+    expect(problems(WHOLE)).toEqual([]);
+    expect(problems({ ...WHOLE, roof: 'hipped', cover: 'tile', alone: true })).toEqual([]);
+    expect(problems({ ...WHOLE, windows: 4 })).toEqual([`13 things[${N}].params.windows｜block 这种零件没有“windows”这个参数；可以写的是：lengthM、depthM、storeys、roof、cover、alone`]);
+    expect(problems({ ...WHOLE, lengthM: 'long' as unknown as number })).toEqual([`13 things[${N}].params.lengthM｜应该是一个数`]);
+    expect(problems({ ...WHOLE, alone: 'yes' as unknown as boolean })).toEqual([`13 things[${N}].params.alone｜应该是 true 或 false`]);
+    expect(problems({ ...WHOLE, roof: 'flat' })).toEqual([`13 things[${N}].params.roof｜只能是 saddle 或 hipped 或 none`]);
+    // 头一种样式的零件的参数写在它上面不认
+    expect(problems({ ...WHOLE, fence: true })[0]).toContain('block 这种零件没有“fence”这个参数');
+  });
+
+  it('大小是场景里写的：长、宽、几层一个不能少（程序里没有默认的大小）', () => {
+    const problems = (params: SceneThing['params'] | undefined): string[] => said(checkSceneParts(sceneWith('painted-relief', [{ params }]), SCENE)).filter((line) => line.includes(`things[${N}]`));
+    expect(problems({ lengthM: 10, storeys: 2 })).toEqual([`13 things[${N}].params.depthM｜摆件“added-0”是 block，必须写 depthM：它多大是场景里写的，程序里没有默认的大小`]);
+    expect(problems(undefined).map((line) => line.split('｜')[0])).toEqual([`13 things[${N}].params.lengthM`, `13 things[${N}].params.depthM`, `13 things[${N}].params.storeys`]);
+    expect(problems({}).length).toBe(3);
+  });
+
+  it('写了的大小得是一个大小：0 和负数不放行，几层不是整数不放行；合格的（10、7、2）放行', () => {
+    const problems = (params: SceneThing['params'] | undefined): string[] => said(checkSceneParts(sceneWith('painted-relief', [{ params }]), SCENE)).filter((line) => line.includes(`things[${N}]`));
+    expect(problems(WHOLE)).toEqual([]);
+    expect(problems({ ...WHOLE, lengthM: 0 })).toEqual([`13 things[${N}].params.lengthM｜摆件“added-0”的 lengthM 写的是 0：它是一个大小，要大于 0`]);
+    expect(problems({ ...WHOLE, depthM: -7 })).toEqual([`13 things[${N}].params.depthM｜摆件“added-0”的 depthM 写的是 -7：它是一个大小，要大于 0`]);
+    expect(problems({ ...WHOLE, storeys: 0 })).toEqual([`13 things[${N}].params.storeys｜摆件“added-0”的 storeys 写的是 0：它是一个大小，要大于 0`]);
+    expect(problems({ ...WHOLE, storeys: 2.5 })).toEqual([`13 things[${N}].params.storeys｜摆件“added-0”的 storeys 写的是 2.5：几层要写整数`]);
+    // 长和宽可以不是整数
+    expect(problems({ ...WHOLE, lengthM: 10.5, depthM: 6.4 })).toEqual([]);
+  });
+
+  it('先起了名字、还没有造的不放行：屋顶 none、铺的 slate 和 shingle，另外四种摆件，两种树；造得出来的（saddle、hipped、tile、orchard）放行', () => {
+    const thing = (more: Partial<SceneThing>): string[] => said(checkSceneParts(sceneWith('painted-relief', [more]), SCENE)).filter((line) => line.includes(`things[${N}]`));
+    expect(thing({ params: { ...WHOLE, roof: 'none' } })).toEqual([`13 things[${N}].params.roof｜摆件“added-0”的 roof 写的是“none”：这个样子先起了名字，还没有造；现在造得出来的是：saddle、hipped`]);
+    for (const cover of ['slate', 'shingle']) {
+      expect(thing({ params: { ...WHOLE, cover } })).toEqual([`13 things[${N}].params.cover｜摆件“added-0”的 cover 写的是“${cover}”：这个样子先起了名字，还没有造；现在造得出来的是：tile`]);
+    }
+    for (const roof of ['saddle', 'hipped']) expect(thing({ params: { ...WHOLE, roof, cover: 'tile' } })).toEqual([]);
+    // 另外四种摆件：那一家还没有造——只说这一句（样式也抬不起来，可那是同一回事，不说两遍）
+    const line = [sceneWith('painted-relief').sections[0].camera.target, [sceneWith('painted-relief').sections[0].camera.target[0] + 0.001, sceneWith('painted-relief').sections[0].camera.target[1]]] as [number, number][];
+    const others: [string, Partial<SceneThing>][] = [
+      ['house-row', { kind: 'house-row', at: undefined, line }],
+      ['church', { kind: 'church' }],
+      ['round-tower', { kind: 'round-tower' }],
+      ['stone-bridge', { kind: 'stone-bridge', at: undefined, line }],
+    ];
+    for (const [kind, more] of others) {
+      const found = thing(more);
+      expect(found, kind).toEqual([`13 things[${N}].kind｜摆件“added-0”是 ${kind}：这一种先起了名字，造它的程序还没有写，现在摆不了；town 这一家现在造得出来的是：block`]);
+      // 写在头一种样式的沙盘上也是这一句，一句
+      const onFirst = said(checkSceneParts(sceneWith('song-qinglv', [more]), SCENE)).filter((l) => l.includes(`things[${N}].kind`));
+      expect(onFirst, kind).toEqual([`13 things[${N}].kind｜摆件“added-0”是 ${kind}：这一种先起了名字，造它的程序还没有写，现在摆不了；town 这一家现在造得出来的是：block`]);
+    }
+    // 位置的写法照表查：成排的房屋、石桥是一条线，写成一个点不行
+    expect(thing({ kind: 'house-row' }).some((l) => l.startsWith(`13 things[${N}].at｜`))).toBe(true);
+    expect(thing({ kind: 'stone-bridge' }).some((l) => l.startsWith(`13 things[${N}].line｜`))).toBe(true);
+    // 树
+    const rule = (type: string): string[] => said(checkSceneParts(sceneWith('painted-relief', [], [{ params: { type } }]), SCENE)).filter((l) => l.includes(`dressing[${D}]`));
+    for (const type of ['avenue', 'wood']) expect(rule(type)).toEqual([`13 dressing[${D}].params.type｜点缀“added-rule-0”的 type 写的是“${type}”：这种树先起了名字，还没有造；town 这一家现在种得出来的是：orchard`]);
+    for (const type of ['orchard', 'bamboo', 'pine']) expect(rule(type), type).toEqual([]);
+  });
+
+  it('“造得出来的”是那一家自己记的，交一张编出来的表：记着造了的就放行，没记的不放行；真的那一张里记着的同那一家的参数表对得上', () => {
+    expect(FAMILY_TABLES.map((table) => table.family)).toEqual(['town']);
+    const real = FAMILY_TABLES[0];
+    // 记着造了的每一种都在参数表里，must 和 words 里的名字都是那一种的参数，词都是表里有的
+    for (const [kind, built] of Object.entries(real.built.things)) {
+      if (!built) continue;
+      const table = real.params[kind];
+      expect(table, kind).toBeDefined();
+      for (const name of built.must) expect(table[name], `${kind} ${name}`).toBe('number');
+      for (const [name, words] of Object.entries(built.words)) for (const word of words) expect(table[name] as readonly string[], `${kind} ${name}`).toContain(word);
+    }
+    const more: FamilyTable = { ...real, built: { things: { ...real.built.things, church: { must: ['towerM'], words: { tower: ['spire'] } } }, trees: [...real.built.trees, 'avenue'] } };
+    const lifts = ['block', 'church'];
+    const church = (params: SceneThing['params']): string[] => said(checkSceneParts(sceneWith('painted-relief', [{ kind: 'church', params }]), SCENE, lifts, [more])).filter((l) => l.includes(`things[${N}]`));
+    expect(church({ towerM: 40, tower: 'spire' })).toEqual([]);
+    expect(church({ tower: 'spire' })).toEqual([`13 things[${N}].params.towerM｜摆件“added-0”是 church，必须写 towerM：它多大是场景里写的，程序里没有默认的大小`]);
+    expect(church({ towerM: 40, tower: 'cap' })).toEqual([`13 things[${N}].params.tower｜摆件“added-0”的 tower 写的是“cap”：这个样子先起了名字，还没有造；现在造得出来的是：spire`]);
+    expect(said(checkSceneParts(sceneWith('painted-relief', [], [{ params: { type: 'avenue' } }]), SCENE, lifts, [more])).filter((l) => l.includes(`dressing[${D}]`))).toEqual([]);
+    // 一张表也不交：town 的摆件照沙盘程序里那几行空的查，写什么参数都不认（真的校验不会这样跑，这里只看那张表真的在起作用）
+    expect(said(checkSceneParts(sceneWith('painted-relief', [{ params: WHOLE }]), SCENE, lifts, [])).filter((l) => l.includes(`things[${N}]`))).toHaveLength(3);
   });
 });

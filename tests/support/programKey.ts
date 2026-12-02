@@ -5,7 +5,8 @@
 //
 // 文件分四类（programPart），一座沙盘的记号里只有它用得着的：
 //   各座沙盘共用的          每座沙盘都算。改一个字节，每座沙盘的定格图都算旧的。
-//   一种样式自己的          场景文件里写着这种样式（style）的沙盘才算。
+//   一种样式自己的          场景文件里写着这种样式（style）的沙盘才算。站点沙盘算它的整个文件夹；全程沙盘只取这种样式的一半，
+//                           只算那一半装得进来的几个文件（STYLE_ROUTE_FILES）：站点沙盘才用的那一半改了，全程沙盘的定格图不旧。
 //   一家零件自己的          场景里写到了这一家的东西的沙盘才算（哪几家，和沙盘程序决定下载哪几家是同一个函数：familiesOf）。
 //   全程沙盘才用的那一块    只有全程沙盘算。
 // 这样分有它的限度：给样式的类型添一个字段（src/stage/three/internal.ts）、添一种东西（src/domain/sceneKinds.ts）、
@@ -56,6 +57,17 @@ export const STYLE_SHARED_FILES = ['src/stage/three/style/index.ts'] as const;
  * 都不是的先当共用的算（宁可严一点），那一条测试会说该把它写进哪里。
  */
 export const STYLE_FILES: Readonly<Record<string, readonly string[]>> = Object.fromEntries(STYLES.map((row) => [row.id, []]));
+
+/**
+ * 全程沙盘的记号里，一种样式的文件夹只算这几个文件：全程沙盘只取这种样式的一半（登记表里那一行的 loadRoute），
+ * 这一半的入口 <样式的名字>-route.ts，和它在自己的文件夹里引的装裱和座子 stand.ts。
+ * 站点沙盘才用的那一半（<样式的名字>.ts、figure.ts，和以后添在那一半里的文件）不算：改它，全程沙盘的定格图不旧。
+ * 这是一张写明的单子，不是照引入算出来的（算记号的函数不读文件的内容）。它同真的引入对不对得上，tests/unit/still-keys.test.ts 查着两头：
+ *   全程沙盘的画面装进来的每一个样式文件都在这张单子上——顺着引入一层一层找，那一半引了一个单子外面的文件（哪怕隔着一个文件），那条测试不通过；
+ *   单子上的每一个文件都真的装进来了——单子上没有用不着的文件。
+ * 行是照样式的登记表来的。表里没有的样式（测试里编出来的），它的全程沙盘把这种样式的文件全算上：宁可严一点。
+ */
+export const STYLE_ROUTE_FILES: Readonly<Record<string, readonly string[]>> = Object.fromEntries(STYLES.map((row) => [row.id, [`${STYLE_FOLDER}${row.id}/${row.id}-route.ts`, `${STYLE_FOLDER}${row.id}/stand.ts`]]));
 
 /** 按家分块的零件的文件夹：一家一个文件 families/<这一家>.ts（或者一个文件夹 families/<这一家>/），名字就是登记表里那一家的名字。 */
 export const FAMILY_FOLDER = 'src/stage/three/families/';
@@ -118,20 +130,37 @@ export interface TableUse {
   route: boolean;
 }
 
-/** 这个文件算不算在这座沙盘的记号里。styles 不写用上面那张表。 */
-export function inTableKey(path: string, use: TableUse, styles: Readonly<Record<string, readonly string[]>> = STYLE_FILES): boolean {
+/**
+ * 这个文件算不算在这座沙盘的记号里。styles 不写用上面那张表；routeFiles 是全程沙盘只算一种样式的哪几个文件（不写用 STYLE_ROUTE_FILES）。
+ * 这座沙盘的样式的文件：站点沙盘都算；全程沙盘只算 routeFiles 里它那一行写的（没有那一行的样式都算）。
+ */
+export function inTableKey(
+  path: string,
+  use: TableUse,
+  styles: Readonly<Record<string, readonly string[]>> = STYLE_FILES,
+  routeFiles: Readonly<Record<string, readonly string[]>> = STYLE_ROUTE_FILES,
+): boolean {
   const part = programPart(path, styles);
   if (part.part === 'shared') return true;
-  if (part.part === 'style') return part.style === use.style;
+  if (part.part === 'style') {
+    if (part.style !== use.style) return false;
+    const half = use.route ? routeFiles[use.style] : undefined;
+    return half ? half.includes(path) : true;
+  }
   if (part.part === 'family') return use.families.includes(part.family);
   if (part.part === 'route') return use.route;
   return false;
 }
 
-/** 从一批文件里挑出这座沙盘的记号要算的那些。styles 不写用上面那张表。 */
-export function tableFiles<T>(files: Record<string, T>, use: TableUse, styles: Readonly<Record<string, readonly string[]>> = STYLE_FILES): Record<string, T> {
+/** 从一批文件里挑出这座沙盘的记号要算的那些。styles、routeFiles 不写用上面那两张表。 */
+export function tableFiles<T>(
+  files: Record<string, T>,
+  use: TableUse,
+  styles: Readonly<Record<string, readonly string[]>> = STYLE_FILES,
+  routeFiles: Readonly<Record<string, readonly string[]>> = STYLE_ROUTE_FILES,
+): Record<string, T> {
   const out: Record<string, T> = {};
-  for (const [path, content] of Object.entries(files)) if (inTableKey(path, use, styles)) out[path] = content;
+  for (const [path, content] of Object.entries(files)) if (inTableKey(path, use, styles, routeFiles)) out[path] = content;
   return out;
 }
 

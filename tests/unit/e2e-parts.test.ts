@@ -124,6 +124,47 @@ describe('浏览器端到端测试的三份：发布流程的文件里的矩阵�
     expect(partsInPipeline(job(good, ["    if: github.ref == 'refs/heads/main'"])).problems.filter((line) => line.includes(cond))).toHaveLength(1);
   });
 
+  it('另外几种让一份少跑、不跑、不过也算过的写法，各说得出来：跑测试的那一步自己带着 if: failure()；键带着引号；continue-on-error；往 $GITHUB_ENV 里写 E2E_PART；working-directory、shell；build 不等 e2e、build 的条件里有 always()', () => {
+    const job = (steps: string[], more: string[] = [], build: string[] = ['    needs: [check, e2e]']): string =>
+      ['jobs:', '  e2e:', '    name: x', ...more, '    strategy:', '      matrix:', '        part: [1, 2, 3]', '    env:', '      E2E_PART: ${{ matrix.part }}', '    steps:', ...steps, '  build:', ...build, '    steps:', '      - run: npm run build'].join('\n');
+    const keep = ['      - name: keep', '        if: failure()', '        uses: x'];
+    const test = ['      - name: t', '        run: npm run test:e2e'];
+    expect(partsInPipeline(job([...test, ...keep])).problems).toEqual([]);
+    // 跑测试的那一步用自己的 env 写别的变量：不算毛病
+    expect(partsInPipeline(job([...test, '        env:', '          CI: true', ...keep])).problems).toEqual([]);
+    const only = '跑测试的那一步只许写 name、run 和 env，这里还有：';
+    const said = (steps: string[], more: string[] = [], build?: string[]): string[] => partsInPipeline(job(steps, more, build)).problems;
+    // “if: failure()”写在跑测试的那一步上（留记录那一步许写的那一句）：前面都过了，它一条也不跑
+    expect(said(['      - name: t', '        if: failure()', '        run: npm run test:e2e', ...keep])).toEqual([expect.stringContaining(`${only}if`)]);
+    expect(said(['      - if: failure()', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}if`)]);
+    // 键带着引号：照样认
+    expect(said(['      - name: t', '        "if": failure()', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}if`)]);
+    expect(said([...test], ['    "if": github.ref == \'refs/heads/main\'']).filter((line) => line.includes('这一段和它的步骤都不带条件'))).toHaveLength(1);
+    expect(said(['      - name: t', '        run: npm run test:e2e', '        env:', '          "E2E_PART": 1']).map((line) => line.slice(0, 24))).toEqual(['e2e 那一段里 E2E_PART 写了 2 回']);
+    // 前面的一步往 $GITHUB_ENV 里写 E2E_PART
+    expect(said(['      - run: echo "E2E_PART=1" >> "$GITHUB_ENV"', ...test]).map((line) => line.slice(0, 24))).toEqual(['e2e 那一段里 E2E_PART 写了 2 回']);
+    // continue-on-error：写在那一步上、写在整段上
+    const goOn = 'e2e 那一段里有 continue-on-error';
+    expect(said(['      - name: t', '        continue-on-error: true', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}continue-on-error`), expect.stringContaining(goOn)]);
+    expect(said([...test], ['    continue-on-error: true'])).toEqual([expect.stringContaining(goOn)]);
+    // 在别的文件夹里跑、换一个壳跑、换成 uses
+    expect(said(['      - name: t', '        working-directory: docs', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}working-directory`)]);
+    expect(said(['      - name: t', '        shell: bash -c "true"', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}shell`)]);
+    // build 那一段：needs 里没有 e2e、没有 needs、没有这一段；一行一个地写、只写一个，认
+    const needs = 'build 那一段的 needs 里没有 e2e';
+    expect(said([...test], [], ['    needs: [check]'])).toEqual([expect.stringContaining(needs)]);
+    expect(said([...test], [], ['    needs: check'])).toEqual([expect.stringContaining(needs)]);
+    expect(said([...test], [], ['    runs-on: x'])).toEqual([expect.stringContaining(needs)]);
+    expect(said([...test], [], ['    needs:', '      - check', '      - e2e'])).toEqual([]);
+    expect(said([...test], [], ['    needs: e2e'])).toEqual([]);
+    expect(said([...test], [], ["    needs: ['check', 'e2e']"])).toEqual([]);
+    expect(said([...test], [], ['    needs: [check, e2e-old]'])).toEqual([expect.stringContaining(needs)]);
+    expect(partsInPipeline(['jobs:', '  e2e:', '    strategy:', '      matrix:', '        part: [1, 2, 3]', '    env:', '      E2E_PART: ${{ matrix.part }}', '    steps:', ...test].join('\n')).problems).toEqual([expect.stringContaining('没有找到 build 那一段')]);
+    // build 自己的条件里有 always()：前面的段不过它也跑
+    expect(said([...test], [], ["    if: always() && github.ref == 'refs/heads/main'", '    needs: [check, e2e]'])).toEqual([expect.stringContaining('build 那一段的条件是')]);
+    expect(said([...test], [], ["    if: github.ref == 'refs/heads/main'", '    needs: [check, e2e]'])).toEqual([]);
+  });
+
   it('少了一份、多了一份，照写的读出来（下面拿真的文件同三份比）；环境变量不是从矩阵取的，读得出来', () => {
     expect(partsInPipeline(pipeline(['        part: [1, 2]'])).parts).toEqual(['1', '2']);
     expect(partsInPipeline(pipeline(['        part: [1, 2, 3, 4]'])).parts).toEqual(['1', '2', '3', '4']);

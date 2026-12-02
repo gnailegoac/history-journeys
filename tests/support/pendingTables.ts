@@ -15,8 +15,8 @@
 
 /**
  * 这两样还没有做出来的沙盘。
- * goethe/weimar-1：魏玛的沙盘还在做，现在只有地面、河和几个地名。先画好的地面已经做了（npm run bake 带着 INCLUDE_PENDING=1），
- * 定格图还没有拍（要等房屋摆上）；这一座做完以前不发布。
+ * goethe/weimar-1：魏玛的沙盘还在做，现在有地面、河、几个地名和头一座房屋。先画好的地面已经做了（npm run bake 带着 INCLUDE_PENDING=1），
+ * 定格图还没有拍（要等城里的房屋摆上）；这一座做完以前不发布。
  */
 export const MADE_FILES_PENDING: readonly string[] = ['goethe/weimar-1'];
 

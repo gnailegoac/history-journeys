@@ -324,7 +324,7 @@ describe('九种摆件各算哪一类', () => {
   const of = (id: string): FigureClass | null => {
     const found = scene.things.find((t) => t.id === id);
     if (!found) throw new Error(`没有 ${id}`);
-    return liftClass(found, scene);
+    return liftClass(found, scene, style);
   };
 
   it.each<[string, FigureClass | null, string]>([
@@ -352,7 +352,7 @@ describe('九种摆件各算哪一类', () => {
 
   it('徐州：二十三样摆件各是哪一类', () => {
     const { scene: xuzhou } = realSceneFile('su-shi/xuzhou');
-    const got = Object.fromEntries(xuzhou.things.map((t) => [t.id, liftClass(t, xuzhou)]));
+    const got = Object.fromEntries(xuzhou.things.map((t) => [t.id, liftClass(t, xuzhou, style)]));
     expect(got).toEqual({
       wall: 'wallH',
       'gate-west': 'wallH',
@@ -464,7 +464,7 @@ describe('单座的小建筑和挨着它的东西各成一组', () => {
     const scene = sceneWith([pavilion, house]);
     expect(brief(scene)).toEqual([{ main: 'pavilion', cls: 'pavilion', members: ['house'] }]);
     // 屋自己算 hut，进了亭那一组就用那一组的类
-    expect(liftClass(house, scene)).toBe('hut');
+    expect(liftClass(house, scene, style)).toBe('hut');
   });
 
   it('进了别人那一组的不再当主角：挨着它、却不挨着主角的东西不进组', () => {

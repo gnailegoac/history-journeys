@@ -13,7 +13,8 @@
 //   百步洪的两条小船不叠；乱石西边留得出一线水路、不连成一片；大水淹到草屋的几成，放大以后还是几成。
 //   样式里写的倍数超过了场景容得下的数，这里就不过；容得下的最大的数印在输出里。
 
-import type { BufferGeometry, InstancedMesh, Object3D } from 'three';
+import { InstancedMesh, Mesh } from 'three';
+import type { BufferGeometry, Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { DressingKind, SceneDressing, SceneSection, ThingKind } from '../../src/domain/scene';
 import { dressingParams } from '../../src/domain/sceneParams';
@@ -59,6 +60,26 @@ function sweep(): number[] {
   for (let D = 1000; D <= 130_000; D *= 1.05) out.push(D);
   out.push(130_000);
   return out;
+}
+
+/**
+ * 现在显着的模型里，“贴近时每个顶点都在本来的地方”那一条该查多少处：成批摆的每个实例一处，并出来的网格每七个顶点一处。
+ * 同那一条自己走的那一遍是两种数法：这里把每一个网格都翻出来（不管显不显），再从它往上一层一层看是不是都显着——
+ * 那一条是从上往下走、遇到不显的就不往下看。两边对不上，就是有一边漏了。
+ */
+function owedChecks(root: Object3D): number {
+  let owed = 0;
+  root.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    for (let up: Object3D | null = o; up; up = up.parent) if (!up.visible) return;
+    owed += o instanceof InstancedMesh ? o.count : Math.ceil(o.geometry.attributes.position.count / 7);
+  });
+  return owed;
+}
+
+/** 这座沙盘摆没摆成片的东西：成片的民居、村子，或者不是只在一个点四周的树（整块沙盘的、一块地方里的、沿着线的）。 */
+function holdsMany(dressing: readonly SceneDressing[]): boolean {
+  return dressing.some((rule) => rule.kind === 'houses' || rule.kind === 'villages' || (rule.kind === 'trees' && rule.at === undefined));
 }
 
 /** 镜头在 D 这么远、水面在 levelM 时交给显卡的那一份数。 */
@@ -472,16 +493,22 @@ describe.each(realSceneKeys())('%s：模型跟着远近变的时候', (key) => {
     console.log(lines.join('\n'));
   });
 
-  it('镜头贴近时每个顶点都在它本来的地方，一样也不缩（被大水没过了脚的篱笆、院墙除外）：近看就是只造的那一套本来的样子', async () => {
+  it('镜头贴近时每个顶点都在它本来的地方，一样也不缩（被大水没过了脚的篱笆、院墙除外）：近看就是只造的那一套本来的样子；该查的一个不漏，显着模型的每一节都查到了', async () => {
     const ctx = ctxOf(R);
     const models = buildModels(ctx);
     await models.prepare(headings);
     let checked = 0;
     let sunk = 0;
+    /** 贴近时不在的苔点（细做的那一棵替着它）：查了它不显，不算进“在本来的地方”的那个数。 */
+    let twins = 0;
+    /** 该查的一共多少（照造出来的东西另数的一遍，见 owedChecks）。 */
+    let owed = 0;
     for (const section of scene.sections) {
       const levelM = scene.water.levels.values[section.water];
       const D = 800;
       models.apply(section.heading, levelM, D);
+      const before = checked;
+      owed += owedChecks(models.group);
       // 水位取在什么也淹不着的地方：水淹了树是另一回事
       const u = figureAt(ctx, D, scene.water.levels.values.normal - 50);
       const flood = figureAt(ctx, D, levelM);
@@ -496,7 +523,10 @@ describe.each(realSceneKeys())('%s：模型跟着远近变的时候', (key) => {
               // 细做的树和它对应的苔点此消彼长：贴近时细做的在，苔点不在
               const twinDot = m.fig[2] === FIG_TREE_DOT;
               expect(figureShow(m.fig, u), `${mesh.name} 第 ${i} 个贴近时不是原样`).toBe(twinDot ? 0 : 1);
-              if (twinDot) continue;
+              if (twinDot) {
+                twins++;
+                continue;
+              }
               const moved = figureMove([1, 1, 1], m, u);
               expect(Math.hypot(moved[0] - 1, moved[1] - 1, moved[2] - 1)).toBeLessThan(5e-3);
               checked++;
@@ -519,12 +549,18 @@ describe.each(realSceneKeys())('%s：模型跟着远近变的时候', (key) => {
         for (const child of o.children) visit(child);
       };
       visit(models.group);
+      // 这一节显出了东西（零件库自己报的三角形数不是 0）：这一节里查到的不是 0
+      if (models.triangles() > 0) expect(checked - before, `${section.heading}：显着模型，却一个顶点也没有查到`).toBeGreaterThan(0);
     }
-    // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）：没有顶点可查，一个也没有查到。别的沙盘查到的过万
+    // 该查的一个不漏：查到在本来的地方的、被水收掉的、贴近时不在的苔点，三样加起来正好是照造出来的东西另数的那个数
+    expect(checked + sunk + twins).toBe(owed);
+    // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）：没有顶点可查，一个也没有查到。别的沙盘都查到了
     if (bareTable(key)) {
-      expect([checked, sunk]).toEqual([0, 0]);
+      expect([checked, sunk, owed]).toEqual([0, 0, 0]);
     } else {
-      expect(checked).toBeGreaterThan(10000);
+      expect(checked).toBeGreaterThan(0);
+      // 摆着成片的东西（成片的民居、村子，或者不是只在一个点四周的树）的沙盘：查到的过万
+      if (holdsMany(scene.dressing)) expect(checked).toBeGreaterThan(10000);
       // 收掉的只是很少的几样（篱笆、水边的一小段院墙），不是成片的东西
       expect(sunk).toBeLessThan(checked * 0.01);
     }

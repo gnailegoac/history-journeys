@@ -1,21 +1,21 @@
 {
   "tool": 1,
   "inputs": {
-    "ground": "c2d4077425e4e442",
+    "ground": "1445561a6f8c2b00",
     "terrain": "98ac262327274bb2"
   },
   "pixels": {
-    "colour": "6d2251cfc57c8b37",
+    "colour": "0340b7b261829b9a",
     "fields": "0ef5ecbec0224385"
   },
   "colour": {
     "file": "weimar-1.colour.jpg",
     "width": 765,
     "height": 1105,
-    "bytes": 166680,
-    "key": "d276ced5e23ddf74",
+    "bytes": 148804,
+    "key": "0179ec6e81739835",
     "quality": 0.95,
-    "psnr": 44.28
+    "psnr": 45.01
   },
   "fields": {
     "file": "weimar-1.fields.png",

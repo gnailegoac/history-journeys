@@ -8,21 +8,21 @@
 // 只有白天：没有夜，没有云气，没有雾（那一半里写着），河上不画水纹。
 //
 // 给地面上色的程序是哪一种样式都共用的那一个（src/stage/ground/paint.ts），它本来是照青绿山水的画法写的：
-// 山脚一带画赭色、顺着坡画一道一道的皴、沟里压深、山脊提亮、四边留出空绢。这种样式不要这些，都是用数和颜色盖掉的，程序没有动：
+// 山脚一带画赭色、顺着坡画一道一道的皴、沟里压深、山脊提亮、四边留出空绢。这种样式不要这些。
+// 画笔留下的两样痕迹（皴，四边的空绢）是样式写了才画的（地面那一边的 GroundStyle.marks）：这种样式不写，就不画。
+// 别的几样是用数和颜色盖掉的：
 //   转成橄榄绿用的是原来山顶的那一带（blue）：这一带只上颜色，不带笔触。最高处再深一层的那一带（deepBlue）不用；
 //   山腰那一带（green）起在比哪里都高的地方：山脊上提亮的那一层跟着它走，不画；
-//   山脚那一带（foot）和橄榄绿那一带起在一处、上足在一处，它的两种颜色（山脚的、皴和沟里的）都写成橄榄绿：
-//     橄榄绿上再画橄榄绿，看不出来。要它，是因为四边的空绢只画在这一带以外：有了它，高处的颜色一直到沙盘的边上；
-//   四边的空绢写成麦秆黄：低处的边上看不出来；
+//   山脚那一带（foot）和橄榄绿那一带起在一处、上足在一处，它的两种颜色（山脚的、沟里的）都写成橄榄绿：
+//     橄榄绿上再画橄榄绿，看不出来；
+//   四边的空绢那一种颜色写成麦秆黄（不画它，这一格用不到，名字不能少）；
 //   田的三种颜色、河边的草色，都写成和平地一样的麦秆黄。
-// 盖不掉的有两样（颜色是共用的程序里写死的，不是样式的）：高处坡陡的地方，皴里留的那一道一道浅色还在，最多两成，
-// 贴近了看是很淡的细纹；高处和低处之间那一截伸到沙盘边上的地方，边上几百米会往麦秆黄淡下去一些。
+// 高处的颜色只照高度上：地面矮的地方（山的坡脚）是麦秆黄，哪怕它在沙盘的边上。
 // 这些颜色的名字是共用的程序认的名字（照头一种样式的颜料起的），在这里只是几个格子的名字。
 
-import type { ThingKind } from '../../../../domain/scene';
 import type { GroundColour } from '../../../ground/types';
 import type { StageStyle } from '../../internal';
-import { PAINTED_RELIEF_FIGURE } from './figure';
+import { PAINTED_RELIEF_FIGURE, PAINTED_RELIEF_KINDS } from './figure';
 import { style as common } from './painted-relief-route';
 // 这一句只为打包（缘故见 ./painted-relief-route.ts 里同样的一句）。
 import '../../engine';
@@ -51,7 +51,7 @@ const GROUND_COLOURS: Record<GroundColour, string> = {
   fieldA: STRAW,
   fieldB: STRAW,
   fieldC: STRAW,
-  // 这两种是山脚和皴用的：那一带只在上足了橄榄绿的高处才起，写成橄榄绿就看不出来（平地上零星掺的那一成也是它：一点不匀）
+  // 这两种是山脚和沟里用的：那一带只在上足了橄榄绿的高处才起，写成橄榄绿就看不出来（平地上零星掺的那一成也是它：一点不匀）
   ochre: OLIVE,
   ochreDeep: OLIVE,
   // 山腰那一带关掉了：用不到
@@ -82,7 +82,7 @@ const PALETTE: Record<string, string> = {
   waterDeep: '#4f7f9e',
   waterCalm: '#7da0b6',
   waterCalmDeep: '#4f7f9e',
-  // 小模型：浅色的墙，红褐的瓦，灰蓝的石板，深色的木头，浅灰黄的石头。现在一样模型也没有摆；零件库要这些名字
+  // 小模型：浅色的墙（plaster），红褐的瓦（tile），深色的木头，浅灰黄的石头。这种样式的房屋用的是头两种；别的名字是零件库要的，一种不能少
   tile: '#a5553f',
   plaster: '#ebe4d2',
   vermilion: '#a5553f',
@@ -104,31 +104,6 @@ const PALETTE: Record<string, string> = {
   bankEarth: '#cfc6a4',
 };
 
-// ---------------------------------------------------------------- 题签抬多高
-
-/**
- * 题签指着一样摆件时，比它脚下的地面高出多少（沙盘里的米，模型是本来的大小时）。
- * 这十五种是共用的零件库里现有的摆件，模型多高是零件库定的，不跟着样式变：数同头一种样式里的一样。
- * 这种样式的沙盘上现在一样也没有摆；自己的房屋做出来以后在这里添它们的数。
- */
-const STRIP_LIFT: Record<ThingKind, number> = {
-  wall: 62,
-  gate: 8,
-  tower: 76,
-  pavilion: 38,
-  'hall-group': 40,
-  house: 28,
-  dike: 30,
-  bank: 6,
-  'timber-bank': 10,
-  cliff: 100,
-  'earth-wall': 12,
-  'small-gate': 24,
-  'pontoon-bridge': 8,
-  pool: 5,
-  'grave-mound': 15,
-};
-
 // ---------------------------------------------------------------- 合起来
 
 /** 这一带起在比哪里都高的地方：就是不画。 */
@@ -141,9 +116,15 @@ export const style: StageStyle = {
   ground: {
     colours: GROUND_COLOURS,
     // 比“平地”（场景里 terrain.recipe.plainBaseM）高出多少米起转成橄榄绿、到多少米上足（blue）；
-    // 山脚那一带和它一起起、一起上足（缘故见文件开头）：两带的数要一样，不然沙盘边上会有一道齐齐的印子
+    // 山脚那一带和它一起起、一起上足（缘故见文件开头）：那一带上的也是橄榄绿，哪一带先起，橄榄绿就从哪里起
     bands: { foot: [60, 115], green: OFF, blue: [60, 115], deepBlue: OFF },
+    // marks 不写：皴和四边的空绢都不画
   },
   figure: PAINTED_RELIEF_FIGURE,
-  stripLift: STRIP_LIFT,
+  // 题签抬多高：这种样式的沙盘上只摆它自己的房屋，各照自己的大小算（./figure.ts 的 PAINTED_RELIEF_KINDS）；
+  // 按种类写死的数一个也没有——头一种样式的那十五种摆件，这种样式的沙盘上摆不了
+  stripLift: {},
+  kinds: PAINTED_RELIEF_KINDS,
+  // 这种样式的沙盘上山高夸大四倍、摆的是十来米的小房子和五六米的树：都立在画出来的地形板上，不然坡上的悬在半空
+  onPlate: true,
 };

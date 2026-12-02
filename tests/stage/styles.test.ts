@@ -5,15 +5,24 @@
 // 没有登记的、没取到的，取的人得到一句说得出缘故的话，再取一遍是重新取。
 // 构建出来以后它是不是单独的一块、多大，在 tests/build/dist-size.test.ts；样式的请求断了、压住的时候页面什么样，在 tests/e2e/style-chunk.spec.ts。
 
-import { describe, expect, it } from 'vitest';
-import type { TableScene } from '../../src/domain/scene';
-import { THING_KINDS } from '../../src/domain/sceneKinds';
-import type { TableStyle } from '../../src/stage/three/internal';
+import type { Mesh } from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import type { SceneThing, StopScene, TableScene, ThingKind } from '../../src/domain/scene';
+import { frameCoords } from '../../src/domain/sceneGeo';
+import { FAMILY_THING_KINDS, THING_KINDS } from '../../src/domain/sceneKinds';
+import { FAMILIES } from '../../src/stage/families';
+import type { StageStyle, TableStyle } from '../../src/stage/three/internal';
+import { TOWN_BUILT, TOWN_PARAMS } from '../../src/stage/three/families/town/params';
 import { makeMaterials } from '../../src/stage/three/kit/materials';
+import { liftOf } from '../../src/stage/three/rig';
 import { STYLES } from '../../src/stage/styles';
 import { loadStyle, provideStyles, wholeStyle, type StyleEntry } from '../../src/stage/three/style';
 import { STAND_REACH, STAND_REACH_Y, buildTable } from '../../src/stage/three/style/song-qinglv/stand';
+import { STYLE_LIFTS, liftableKinds } from '../content/styleLifts';
+import { holdsShaders, stripComments } from '../support/fontTool';
+import { fakeDocument } from './support/fakeRenderer';
 import { MADE_UP_STYLES, MADE_UP_STYLE_ID, style as madeUpHalf } from './support/madeUpStyle';
+import { STANDS, standFor } from './support/stands';
 import { STYLE_IDS, WHOLE_STYLE_IDS, loadStyles, styleFor } from './support/styles';
 
 /**
@@ -124,10 +133,13 @@ describe('彩绘地形模型（painted-relief）：整套——站点沙盘才�
   const FILES = import.meta.glob<string>('/src/stage/three/style/painted-relief/*.ts', { query: '?raw', import: 'default', eager: true });
   const hex = (value: string): [number, number, number] => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
 
-  it('登记表里它那一行有 load，是整套的；站点沙盘才用的三样都在，没有“同一种零件另写的抬高”；零件库要的颜色一种不少（材质造得出来）', () => {
+  it('登记表里它那一行有 load，是整套的；站点沙盘才用的三样都在，还有它自己的房屋怎么跟着远近变（kinds）和“东西立在画出来的地形板上”（onPlate），没有“同一种零件另写的抬高”；零件库要的颜色一种不少（材质造得出来）', () => {
     expect(WHOLE_STYLE_IDS).toContain('painted-relief');
     expect(typeof STYLES.find((row) => row.id === 'painted-relief')?.load).toBe('function');
-    expect(Object.keys(relief).sort()).toEqual(['figure', 'fogFor', 'ground', 'id', 'light', 'mistFor', 'palette', 'piece', 'route', 'stand', 'stripLift']);
+    expect(Object.keys(relief).sort()).toEqual(['figure', 'fogFor', 'ground', 'id', 'kinds', 'light', 'mistFor', 'onPlate', 'palette', 'piece', 'route', 'stand', 'stripLift']);
+    expect(relief.onPlate).toBe(true);
+    // 头一种样式不写：它的沙盘上东西照旧立在高程上
+    expect(styleFor('song-qinglv').onPlate).toBeUndefined();
     // 缺一种颜色，零件库造材质的时候停下来说（src/stage/three/kit/materials.ts）
     const materials = makeMaterials(relief);
     expect(Object.keys(materials.named).length).toBeGreaterThanOrEqual(15);
@@ -137,7 +149,7 @@ describe('彩绘地形模型（painted-relief）：整套——站点沙盘才�
     for (const [name, value] of Object.entries(relief.palette)) expect(value, name).toMatch(/^#[0-9a-f]{6}$/);
   });
 
-  it('模型跟着远近变的那张表十四类一类不少；题签抬多高，现有的十五种摆件一种不少', () => {
+  it('模型跟着远近变的那张表十四类一类不少；题签抬多高：这种样式一个按种类写死的数也没有，只给 town 这一家造得出来的摆件照它自己的大小算（kinds），算出来大于 0', () => {
     const song = styleFor('song-qinglv');
     expect(Object.keys(relief.figure.rules).sort()).toEqual(Object.keys(song.figure.rules).sort());
     expect(Object.keys(relief.figure.rules)).toHaveLength(14);
@@ -145,8 +157,12 @@ describe('彩绘地形模型（painted-relief）：整套——站点沙盘才�
       expect(rule.holdFromM, name).toBeGreaterThan(0);
       expect(rule.maxTimes, name).toBeGreaterThanOrEqual(1);
     }
-    expect(Object.keys(relief.stripLift).sort()).toEqual([...THING_KINDS].sort());
-    for (const kind of THING_KINDS) expect(relief.stripLift[kind], kind).toBeGreaterThan(0);
+    // 头一种样式的十五种摆件，这种样式的沙盘上摆不了：一个数也不写（校验的规则 13 照这个挡着）
+    expect(relief.stripLift).toEqual({});
+    // 它自己的：正好是 town 这一家现在造得出来的那几种（造出一种，样式里添一种；先起了名字、还没有造的不在里面）
+    expect(Object.keys(relief.kinds ?? {}).sort()).toEqual(Object.keys(TOWN_BUILT.things).sort());
+    expect(Object.keys(relief.kinds ?? {})).toEqual(['block']);
+    for (const kind of Object.keys(relief.kinds ?? {})) expect(liftOfKind(relief, kind as ThingKind), kind).toBeGreaterThan(0);
   });
 
   it('只有白天：整套的灯问哪一种天色、写不写月亮，给的都是那一半里的那一盏；没有云气；雾起在画得到的最远处以外', async () => {
@@ -188,17 +204,9 @@ describe('彩绘地形模型（painted-relief）：整套——站点沙盘才�
     for (const name of ['fieldA', 'fieldB', 'fieldC', 'blank'] as const) expect(colours[name], name).toBe(colours.tea);
   });
 
-  it('站点沙盘才用的那一半的两个文件里，注释以外没有一个汉字（程序里原样写着的字都算进每一页都下载的字体）', () => {
+  it('这种样式自己的文件还是这四个', () => {
     const names = Object.keys(FILES).map((path) => path.slice(path.lastIndexOf('/') + 1)).sort();
     expect(names).toEqual(['figure.ts', 'painted-relief-route.ts', 'painted-relief.ts', 'stand.ts']);
-    // 匣子的那个文件里本来有一句给读者的话（浏览器画不出来的时候说的），那几个字早就在字体里；这里查的是后添的两个文件
-    for (const name of ['painted-relief.ts', 'figure.ts']) {
-      const text = FILES[`/src/stage/three/style/painted-relief/${name}`];
-      expect(text, name).toBeTypeOf('string');
-      // 去掉注释（一行的和一段的），剩下的是程序：里面不该有汉字
-      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-      expect(code.match(/[㐀-鿿]/g) ?? [], name).toEqual([]);
-    }
   });
 });
 
@@ -372,5 +380,182 @@ describe('照登记表取一种样式（沙盘程序里的那个入口）', () =
     cut = false;
     expect((await loadStyle('style-a', 'stop', list)).id).toBe('style-a');
     expect(asked).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------- 题签抬多高，一种摆件只从一处来
+
+/** 拿来问样式的一样摆件：kind 这一种，非写不可的大小都写着（town 这一家的照它自己的单子，各写 8）。 */
+function sampleThing(kind: ThingKind): SceneThing {
+  const must = (TOWN_BUILT.things as Record<string, { must: readonly string[] } | undefined>)[kind]?.must ?? [];
+  return { id: 'sample', name: '样品', kind, at: [0, 0], params: Object.fromEntries(must.map((name) => [name, 8])), class: 'schematic', basis: '测试里编的。', sourceIds: [] };
+}
+
+/** style 这种样式给 kind 这一种摆件的题签抬高：照那一样东西自己算的（kinds）排在前面，没有就是按种类写死的数；都没有是 undefined。 */
+function liftOfKind(style: StageStyle, kind: ThingKind): number | undefined {
+  return style.kinds?.[kind]?.(sampleThing(kind)).lift ?? style.stripLift[kind];
+}
+
+describe('题签抬多高：每一种整套的样式', () => {
+  it('每一种摆件的抬高只从一处来（按种类写死的数，或者照那一样东西自己算的），给了的都大于 0；宋代青绿设色的十五种一种不少，都是按种类写死的；照那一样东西自己算的只有沙盘程序自己不造的那些种；两处合起来就是校验认的“这种样式的沙盘上摆得了的”', () => {
+    const townKinds = Object.keys(TOWN_PARAMS);
+    for (const id of WHOLE_STYLE_IDS) {
+      const style = styleFor(id);
+      const fixed = Object.keys(style.stripLift) as ThingKind[];
+      const own = Object.keys(style.kinds ?? {}) as ThingKind[];
+      for (const kind of [...fixed, ...own]) expect(THING_KINDS as readonly string[], `${id} ${kind}`).toContain(kind);
+      // 一种不在两处
+      expect(fixed.filter((kind) => own.includes(kind)), id).toEqual([]);
+      for (const kind of fixed) expect(style.stripLift[kind], `${id} ${kind}`).toBeGreaterThan(0);
+      for (const kind of own) {
+        const lift = style.kinds?.[kind]?.(sampleThing(kind)).lift;
+        expect(typeof lift === 'number' && Number.isFinite(lift) && lift > 0, `${id} ${kind}：${String(lift)}`).toBe(true);
+        expect(FAMILY_THING_KINDS as readonly string[], `${id} ${kind}`).toContain(kind);
+      }
+      for (const kind of [...fixed, ...own]) expect(liftOfKind(style, kind), `${id} ${kind}`).toBeGreaterThan(0);
+      expect([...STYLE_LIFTS[id]].sort(), id).toEqual([...fixed, ...own].sort());
+      expect(liftableKinds(style).sort(), id).toEqual([...fixed, ...own].sort());
+    }
+    // 宋代青绿设色：town 这一家以外的十五种一种不少（少写一种，那一种的题签就压在模型里面，没有人说），没有照东西自己算的
+    const song = styleFor('song-qinglv');
+    expect(Object.keys(song.stripLift).sort()).toEqual(THING_KINDS.filter((kind) => !townKinds.includes(kind)).sort());
+    expect(Object.keys(song.stripLift)).toHaveLength(15);
+    expect(song.kinds).toBeUndefined();
+    // 两种样式的沙盘上摆得了的东西一样也不重：头一种样式的房屋摆不上彩绘地形模型的沙盘，反过来也是
+    expect(STYLE_LIFTS['song-qinglv'].filter((kind) => STYLE_LIFTS['painted-relief'].includes(kind))).toEqual([]);
+  });
+
+  it('content/ 里每一座站点沙盘摆的每一样摆件，它的样式都抬得起来：题签比它脚下的地面高（大于 0）', () => {
+    let looked = 0;
+    for (const [path, scene] of Object.entries(sceneFiles)) {
+      if (scene.level === 'route') continue;
+      const style = styleFor(scene.style);
+      for (const thing of scene.things) {
+        expect(liftOf(thing.id, scene, style, 800), `${path} 的 ${thing.id}（${thing.kind}）`).toBeGreaterThan(0);
+        looked++;
+      }
+    }
+    expect(looked).toBeGreaterThan(40);
+  });
+
+  it('查得出来：编一种样式，少写一种、两处都写、写成 0，各认得出', () => {
+    const song = styleFor('song-qinglv');
+    const less: StageStyle = { ...song, stripLift: { ...song.stripLift, house: undefined } };
+    expect(liftOfKind(less, 'house')).toBeUndefined();
+    expect(liftableKinds({ stripLift: { wall: 62 }, kinds: { block: () => ({ cls: null, lift: 9 }) } })).toEqual(['wall', 'block']);
+    const twice: StageStyle = { ...song, kinds: { house: () => ({ cls: 'hut', lift: 30 }) } };
+    expect(Object.keys(twice.stripLift).filter((kind) => Object.keys(twice.kinds ?? {}).includes(kind))).toEqual(['house']);
+    // 照东西自己算的排在前面
+    expect(liftOfKind(twice, 'house')).toBe(30);
+    // 没有写大小的房屋：算出来只剩屋脊上面留的那一截——大小没有默认的
+    const relief = styleFor('painted-relief');
+    const bare = relief.kinds?.block?.({ ...sampleThing('block'), params: {} });
+    expect(bare?.lift).toBe(1.5);
+    expect(bare?.cls).toBe('yardCity');
+  });
+});
+
+// ---------------------------------------------------------------- 座子
+
+describe('数三角形用的座子（tests/stage/support/stands.ts）', () => {
+  it('登记表里的每一种样式都有它的一行；那一行的造法就是样式里的那一个，造出来的三角形数就是那一行写的', () => {
+    vi.stubGlobal('document', fakeDocument());
+    try {
+      expect(Object.keys(STANDS).sort()).toEqual(STYLES.map((row) => row.id).sort());
+      const stop = Object.values(sceneFiles).find((scene): scene is StopScene => scene.level !== 'route');
+      if (!stop) throw new Error('content/ 里没有站点沙盘');
+      const coords = frameCoords(stop.frame);
+      for (const row of STYLES) {
+        const style = styleFor(row.id);
+        const facts = standFor(row.id);
+        expect(facts.build, row.id).toBe(style.stand.build);
+        const stand = facts.build(coords, style.palette);
+        let triangles = 0;
+        stand.group.traverse((o) => {
+          const mesh = o as Mesh;
+          if (mesh.isMesh) triangles += (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count) / 3;
+        });
+        expect(triangles, row.id).toBe(facts.triangles);
+        expect(stand.wood.envMapIntensity, row.id).toBe(facts.shine);
+        stand.dispose();
+      }
+      // 没有那一行的样式：说一句就停，不拿别的样式的座子顶着
+      expect(() => standFor('zz-unknown')).toThrow(/zz-unknown.+stands\.ts/);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+// ---------------------------------------------------------------- 画笔的痕迹
+
+describe('画笔的两样痕迹（皴，四边的空绢）是样式写了才画的', () => {
+  it('宋代青绿设色照样张写着（皴照画，空绢最多六成二）；彩绘地形模型不写', () => {
+    expect(styleFor('song-qinglv').ground.marks).toEqual({ strokes: 1, edge: 0.62 });
+    expect(styleFor('painted-relief').ground.marks).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- 程序里原样写着的字
+
+describe('样式和按家分块的零件的程序里原样写着的字（做字体的工具把它们都算进每一页都下载的字体）', () => {
+  /** 每一种样式的文件夹里、零件的文件夹里的每一个文件，原样的字。 */
+  const SOURCES = import.meta.glob<string>(['/src/stage/three/style/*/*.ts', '/src/stage/three/families/**/*.ts'], { query: '?raw', import: 'default', eager: true });
+  /**
+   * 注释以外写着 ASCII 以外的字的文件，一个一个写在这里：都是头一位人物的样式和零件里报错的话——那些字早就在字体里。
+   * 往这里添一个文件，就是往每一页都下载的字体里添字：要跑 npm run fonts，看框架的两个字体文件变没变。
+   * 单子自己会到头：写在这里的文件要是已经没有这样的字了，这一条也不通过（该从单子上拿掉）。
+   */
+  const HOLDS_WORDS: readonly string[] = ['src/stage/three/style/song-qinglv/stand.ts'];
+  /** 匣子的那个文件里给读者的一句话（浏览器画不出来的时候说的）：只许这一句，一个字不差；这一句不在了，这一项允许也就没有了。 */
+  const CASE_FILE = 'src/stage/three/style/painted-relief/stand.ts';
+  const CASE_SENTENCE = '这个浏览器画不了贴图';
+  /** 做字体的工具自己的去注释、自己的门槛（tests/support/fontTool.ts 的 stripComments、wordsOnly 用的 0x7e）。 */
+  const wordsLeft = (path: string, code: string): string[] => [...new Set([...stripComments(code, { shaders: holdsShaders(path) })].filter((ch) => (ch.codePointAt(0) ?? 0) > 0x7e))];
+
+  it('登记表里每一种样式的文件夹、每一家零件的每一个文件：注释以外没有一个 ASCII 以外的字符——写明的那几个头一位人物的文件除外，匣子里给读者的那一句除外（那一句不在就不算）', () => {
+    const styleIds = STYLES.map((row) => row.id);
+    const familyNames = FAMILIES.map((family) => family.name);
+    const paths = Object.keys(SOURCES).map((path) => path.slice(1)).sort();
+    // 每一种登记了的样式、每一家登记了的零件都查到了文件；查到的文件都是登记了的（没有哪个文件夹漏在外面）
+    for (const id of styleIds) expect(paths.some((path) => path.startsWith(`src/stage/three/style/${id}/`)), id).toBe(true);
+    for (const name of familyNames) expect(paths.some((path) => path === `src/stage/three/families/${name}.ts` || path.startsWith(`src/stage/three/families/${name}/`)), name).toBe(true);
+    for (const path of paths) {
+      const owner = path.startsWith('src/stage/three/style/') ? path.split('/')[4] : path.split('/')[4].replace(/\.ts$/, '');
+      expect(path.startsWith('src/stage/three/style/') ? styleIds : familyNames, path).toContain(owner);
+    }
+    for (const path of HOLDS_WORDS) expect(paths, `单子上的 ${path} 不在了`).toContain(path);
+    expect(paths).toContain(CASE_FILE);
+
+    const problems: string[] = [];
+    for (const path of paths) {
+      const code = SOURCES[`/${path}`];
+      if (HOLDS_WORDS.includes(path)) {
+        if (wordsLeft(path, code).length === 0) problems.push(`${path} 在“写着字的文件”的单子上，注释以外却已经没有 ASCII 以外的字：从单子上拿掉`);
+        continue;
+      }
+      let rest = code;
+      if (path === CASE_FILE) {
+        expect(code.split(CASE_SENTENCE).length - 1, '匣子里给读者的那一句要正好有一处').toBe(1);
+        rest = code.replace(CASE_SENTENCE, '');
+      }
+      const left = wordsLeft(path, rest);
+      if (left.length > 0) problems.push(`${path} 里注释以外写着 ASCII 以外的字：${left.join('')}——它们会进每一页都下载的字体；改成英文，或者写进注释`);
+    }
+    expect(problems).toEqual([]);
+    // 彩绘地形模型和 town 这一家的文件一个也不在那张单子上
+    expect(HOLDS_WORDS.filter((path) => path.includes('/painted-relief/') || path.includes('/families/town'))).toEqual([]);
+  });
+
+  it('查得出来：汉字、带两点的字母、弯引号，写在引号里都算；写在注释里的不算；着色器的模板字符串里“//”后面的不算', () => {
+    const file = 'src/stage/three/families/town.ts';
+    expect(wordsLeft(file, "const a = '园';\n")).toEqual(['园']);
+    expect(wordsLeft(file, "const a = 'Güssefeld';\n")).toEqual(['ü']);
+    expect(wordsLeft(file, 'const a = "“x”";\n').sort()).toEqual(['“', '”']);
+    expect(wordsLeft(file, "// 园中小屋\n/* Güssefeld */\nconst a = 'plain';\n")).toEqual([]);
+    expect(wordsLeft('src/stage/three/water.ts', 'const s = `\n  // 水纹\n  void main() {}\n`;\n')).toEqual([]);
+    // 0x7e 以下的不算，0x7f 起算
+    expect(wordsLeft(file, "const a = '~';\n")).toEqual([]);
+    expect(wordsLeft(file, "const a = '\u007f';\n")).toEqual(['\u007f']);
   });
 });

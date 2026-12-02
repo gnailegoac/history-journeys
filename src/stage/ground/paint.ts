@@ -79,6 +79,8 @@ export function paintColour(ground: Ground, style: GroundStyle): { colour: Uint8
   const base = ground.baseM;
   const low = ground.lowWaterM;
   const bands = style.bands;
+  // 画笔的两样痕迹（皴、四边的空绢）：样式写了才画，画几成也是样式的数
+  const { strokes = 0, edge = 0 } = style.marks ?? {};
 
   const names = Object.keys(style.colours) as GroundColour[];
   const C = Object.fromEntries(names.map((name) => [name, hex(style.colours[name])])) as Record<GroundColour, Vec3>;
@@ -159,7 +161,7 @@ export function paintColour(ground: Ground, style: GroundStyle): { colour: Uint8
       col = mix3(col, C.shiqing, tBlue);
       col = mix3(col, C.shiqingDeep, smoothstep(bands.deepBlue[0], bands.deepBlue[1], rr) * 0.8);
       // 皴：顺着坡往下的细纹，深的是赭，浅的是留出的底色
-      if (tFoot > 0.02) {
+      if (strokes > 0 && tFoot > 0.02) {
         // 坡度也照“垫高以前的地面”算：垫出来的平地四边的缓坡上不画山上的皴
         const gx = (shapeAt(x + 40, z) - shapeAt(x - 40, z)) / 80;
         const gz = (shapeAt(x, z + 40) - shapeAt(x, z - 40)) / 80;
@@ -168,7 +170,7 @@ export function paintColour(ground: Ground, style: GroundStyle): { colour: Uint8
           const ux = gx / gl;
           const uz = gz / gl;
           const st = fbm((-x * uz + z * ux) / 24, (x * ux + z * uz) / 280, 3, 61);
-          const sk = smoothstep(0.02, 0.14, gl) * tFoot;
+          const sk = smoothstep(0.02, 0.14, gl) * tFoot * strokes;
           col = mix3(col, C.ochreDeep, smoothstep(0.55, 0.78, st) * sk * (0.5 - 0.22 * tBlue));
           col = mix3(col, WASH_PALE, smoothstep(0.45, 0.22, st) * sk * 0.2);
         }
@@ -255,7 +257,7 @@ export function paintColour(ground: Ground, style: GroundStyle): { colour: Uint8
       }
 
       // 画心四边留出空绢
-      col = mix3(col, C.blank, fade * 0.62 * (1 - tFoot));
+      col = mix3(col, C.blank, fade * edge * (1 - tFoot));
 
       // 一点手工上色的不匀
       const grain = (hash2(i, j, 5) - 0.5) * 5 + (fbm(x / 70, z / 70, 2, 31) - 0.5) * 9;

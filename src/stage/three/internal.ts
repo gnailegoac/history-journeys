@@ -5,7 +5,7 @@
 // 模型只有一套，跟着远近在显卡上变（FigureStyle）；一种样式一盏灯（StageStyle.light）；画质两档（Quality）。
 
 import type { Group, WebGLRenderer } from 'three';
-import type { SceneMoon, SceneSky, StopScene, ThingKind } from '../../domain/scene';
+import type { SceneMoon, SceneSky, SceneThing, StopScene, ThingKind } from '../../domain/scene';
 import type { FrameCoords } from '../../domain/sceneGeo';
 import type { BlankEdge } from '../ground/route';
 import type { Ground, GroundSamplers, GroundStyle, Vec3 } from '../ground/types';
@@ -255,13 +255,38 @@ export interface StageStyle extends TableStyle {
    * 题签指着一样摆件时，比它脚下的地面抬高多少：沙盘里的米（和 x、z 一个单位，不再乘山高夸大的倍数），
    * 是模型照原来大小时的数；镜头远了模型放大，沙盘把每一段再乘上那一类模型现在放大的倍数。
    * 摆件摆在别的东西上（楼在城门上）时，再加上底下那样东西的数。
+   * 只写这种样式的沙盘上摆得了的那几种；kinds 里写了的不在这里再写（一种只从一处得它的数）。
    */
-  stripLift: Record<ThingKind, number>;
+  stripLift: Partial<Record<ThingKind, number>>;
+  /**
+   * 沙盘程序自己不造的摆件（按家分块的），这种样式的沙盘上怎么跟着远近变、题签抬多高：照场景里写的这一样东西算（见 KindFigure）。
+   * 模型多大是场景里写的参数定的，所以是一个函数，不是一个数。只写造得出来的那几种。
+   */
+  kinds?: Partial<Record<ThingKind, (thing: SceneThing) => KindFigure>>;
   /**
    * 同一种零件摆的地方不一样、模型也不一样时另写的数，按模型的类写（kit/figure.ts 的 liftClass）：写了就用它，不用上面按零件种类的那个。
    * 墙顶上的棚子也是一种“屋”，可它只有地上的茅屋一半高。
    */
   stripLiftByClass?: Partial<Record<FigureClass, number>>;
+  /**
+   * 这种样式的沙盘上，摆件、树和题签指着的点立在画出来的地形板上，不立在高程上（meshHeight.ts 的 standHeightM）。
+   * 地形板的网格粗，每个顶点还取它四周最低的地面：坡上的地形板比高程矮一截——坡一百米升十五米、山高夸大四倍的地方，
+   * 矮八到十六米。大的苔点、成组的院落看不出来；十来米长的一座小屋、五六米的一棵树立在高程上，就悬在画出来的坡上面。
+   * 不写：立在高程上（宋代青绿设色的沙盘一直是这样，一个数也不变）。
+   */
+  onPlate?: boolean;
+}
+
+/** 样式说的、一样摆件（沙盘程序自己不造的那些种）怎么跟着远近变：StageStyle.kinds 里那一种的函数给的。 */
+export interface KindFigure {
+  /** 它的大小跟着哪一类变；null 是不变。造它的程序给模型写的也是这一类。 */
+  cls: FigureClass | null;
+  /** 题签比它脚下的地面抬高多少（沙盘里的米，模型是本来的大小时）：差不多是它的顶。 */
+  lift: number;
+  /** 写了：它是一座单座的小建筑，挨着它的东西跟着它整组放大；这是它近看时占的那一块（它自己的坐标里，正面是 +z）。 */
+  plot?: { halfX: number; back: number; front: number };
+  /** 它的脚比地面低多少（埋进土里一点，不悬空）。不写是 1。只有写了 plot 的用得着。 */
+  sink?: number;
 }
 
 /** 零件库造模型时拿到的东西。 */

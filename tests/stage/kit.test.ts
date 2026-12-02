@@ -1666,7 +1666,7 @@ describe('每样东西带的记号（脚在哪、哪一类、是不是细处、�
       expect(m.pivot[2]).toBeCloseTo(600, 1);
     }
     // 三样的类都和题签那一边用的算法（liftClass）说的一样
-    for (const built of [onGate, corner, free]) expect(marksOf(built.main[0]).fig[0]).toBe(slotOf(liftClass(built.thing, ctx.scene) ?? 'rock'));
+    for (const built of [onGate, corner, free]) expect(marksOf(built.main[0]).fig[0]).toBe(slotOf(liftClass(built.thing, ctx.scene, ctx.style) ?? 'rock'));
   });
 
   it('亭、单座的屋：墙上的立在墙顶，地上的绕着自己的脚；草屋的篱笆是细处，跟着草屋', () => {
@@ -1723,7 +1723,7 @@ describe('每样东西带的记号（脚在哪、哪一类、是不是细处、�
       expect(m.pivot[1]).toBeLessThan(b.y1);
       expect(Math.hypot(m.pivot[0] - hutFoot[0], m.pivot[2] - hutFoot[2])).toBeGreaterThan(20);
     }
-    for (const built of [shed, onCorner, hill, hut]) expect(marksOf(body(built.main)[0]).fig[0]).toBe(slotOf(liftClass(built.thing, ctx.scene) ?? 'rock'));
+    for (const built of [shed, onCorner, hill, hut]) expect(marksOf(body(built.main)[0]).fig[0]).toBe(slotOf(liftClass(built.thing, ctx.scene, ctx.style) ?? 'rock'));
   });
 
   it('一组院落是一样东西：脚在院子正中的地上，长廊、门屋、围墙是细处；城里的和城外的各是一类', () => {
@@ -1744,7 +1744,7 @@ describe('每样东西带的记号（脚在哪、哪一类、是不是细处、�
     expect(details(yamen.main).length).toBeGreaterThanOrEqual(2 * 2 + 2 + 5);
     const temple = build('temple');
     for (const g of temple.main) expect(marksOf(g).fig[0]).toBe(slotOf('yardOut'));
-    for (const built of [yamen, temple]) expect(marksOf(body(built.main)[0]).fig[0]).toBe(slotOf(liftClass(built.thing, ctx.scene) ?? 'rock'));
+    for (const built of [yamen, temple]) expect(marksOf(body(built.main)[0]).fig[0]).toBe(slotOf(liftClass(built.thing, ctx.scene, ctx.style) ?? 'rock'));
     // 放大到头：整组绕着院子正中放大，殿和围墙还对得上（围墙的四个角到院子正中的远近，正好是原来的倍数）
     const far = figureAt(500_000);
     const k = testStyle.figure.rules.yardCity.maxTimes;

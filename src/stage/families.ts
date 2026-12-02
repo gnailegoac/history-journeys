@@ -12,4 +12,6 @@ export const FAMILIES: readonly FamilyEntry[] = [
   { name: 'plants', holds: ['trees:bamboo', 'trees:cypress'], load: () => import('./three/families/plants') },
   /** 小工程：浮桥，池，坟。 */
   { name: 'works', holds: ['pontoon-bridge', 'pool', 'grave-mound'], load: () => import('./three/families/works') },
+  /** 小城：成排的房屋，单座的房屋，教堂，圆塔，石桥；园子里的小果树，成行的树，成片的林子。先起了名字、还没有造的也列在这里（写到了它就取这一家，这一家说它还没有造）。 */
+  { name: 'town', holds: ['house-row', 'block', 'church', 'round-tower', 'stone-bridge', 'trees:orchard', 'trees:avenue', 'trees:wood'], load: () => import('./three/families/town') },
 ];

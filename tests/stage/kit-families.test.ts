@@ -11,6 +11,7 @@ import { groundPictureSize } from '../../src/stage/three/groundPaint';
 import type { GroundPaintSource } from '../../src/stage/three/groundPaint';
 import type { KitContext } from '../../src/stage/three/internal';
 import { buildModels } from '../../src/stage/three/kit';
+import { TOWN_BUILT, TOWN_PARAMS } from '../../src/stage/three/families/town/params';
 import { familiesOf, loadFamilies, provideFamilies } from '../../src/stage/three/kit/families';
 import type { FamilyEntry } from '../../src/stage/three/kit/families';
 import { THING_BUILDERS } from '../../src/stage/three/kit/things';
@@ -39,19 +40,42 @@ describe('按家分块的零件：登记表', () => {
     for (const kind of things) expect(Object.keys(THING_BUILDERS)).not.toContain(kind);
   });
 
-  it('每一家的程序里真的有登记表说它管的每一样，不多也不少', async () => {
+  /**
+   * 登记表里列着、那一家的程序里没有造法的：只有名字（名字在每一座沙盘都带着的表里，改它要动那张表，所以一次起全了），造不出来。
+   * 这张单子自己会到头：单子上的一样要是那一家已经造了，下面那一条不通过（该从单子上拿掉）；单子外面的一样都得真的造了。
+   * 单子上的东西校验不让摆上沙盘（tests/content/sceneRules.ts 照那一家自己记的“现在造得出来的”查）。
+   */
+  const NOT_BUILT_YET: Readonly<Record<string, readonly string[]>> = { town: ['house-row', 'church', 'round-tower', 'stone-bridge', 'trees:avenue', 'trees:wood'] };
+
+  it('每一家的程序里真的有登记表说它管的每一样，不多也不少——除了写明“先起了名字、还没有造”的那几样，那几样它的程序里一样也没有（有了就该从单子上拿掉）', async () => {
     for (const entry of FAMILIES) {
       const { family } = await entry.load();
       const has = [...Object.keys(family.things ?? {}), ...Object.keys(family.trees ?? {}).map((type) => `trees:${type}`), ...Object.keys(family.rocks ?? {}).map((type) => `rocks:${type}`)];
-      expect(has.sort(), entry.name).toEqual([...entry.holds].sort());
+      const waiting = NOT_BUILT_YET[entry.name] ?? [];
+      // 单子上的都是登记表里这一家真的列着的；造了的一样也不在单子上
+      for (const name of waiting) expect(entry.holds, `${entry.name} ${name}`).toContain(name);
+      expect(has.filter((name) => waiting.includes(name)), `${entry.name}：这几样已经造了，从“还没有造”的单子上拿掉`).toEqual([]);
+      expect(has.sort(), entry.name).toEqual(entry.holds.filter((name) => !waiting.includes(name)).sort());
+      // 每一家至少造得出一样
+      expect(has.length, entry.name).toBeGreaterThan(0);
     }
+    // 单子上只有登记表里有的家；头一位人物的三家一样也不在单子上（它们说管的都造了）
+    for (const name of Object.keys(NOT_BUILT_YET)) expect(FAMILIES.map((family) => family.name)).toContain(name);
+    expect(Object.keys(NOT_BUILT_YET)).toEqual(['town']);
+    // town 这一家自己记的“现在造得出来的”（校验照它挡着没有造的）同它的程序里真有的是一回事
+    const { family: town } = await (FAMILIES.find((entry) => entry.name === 'town') as FamilyEntry).load();
+    expect(Object.keys(town.things ?? {}).sort()).toEqual(Object.keys(TOWN_BUILT.things).sort());
+    expect(Object.keys(town.trees ?? {}).sort()).toEqual([...TOWN_BUILT.trees].sort());
+    // 这一家认的参数表正好是登记表里它管的那五种摆件
+    expect(Object.keys(TOWN_PARAMS).sort()).toEqual((FAMILIES.find((entry) => entry.name === 'town') as FamilyEntry).holds.filter((name) => !name.includes(':')).sort());
   });
 
-  it('现在是三家：石和土（崖壁、矮土墙、单立的小门、崖脚的石头），草木（竹、柏），小工程（浮桥、池、坟）', () => {
+  it('现在是四家：石和土（崖壁、矮土墙、单立的小门、崖脚的石头），草木（竹、柏），小工程（浮桥、池、坟），小城（成排的房屋、单座的房屋、教堂、圆塔、石桥，三种树）', () => {
     expect(FAMILIES.map((family) => [family.name, [...family.holds]])).toEqual([
       ['rock', ['cliff', 'earth-wall', 'small-gate', 'rocks:shore']],
       ['plants', ['trees:bamboo', 'trees:cypress']],
       ['works', ['pontoon-bridge', 'pool', 'grave-mound']],
+      ['town', ['house-row', 'block', 'church', 'round-tower', 'stone-bridge', 'trees:orchard', 'trees:avenue', 'trees:wood']],
     ]);
   });
 });

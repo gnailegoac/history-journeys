@@ -18,7 +18,7 @@ import type { GroundPaintSource } from '../../src/stage/three/groundPaint';
 import { styleFor } from './support/styles';
 import { buildTerrainMesh, groundTextures } from '../../src/stage/three/terrainMesh';
 import type { StopTable } from '../../src/stage/types';
-import { fixtureScene, fixtureTerrainBytes } from '../support/fixtureScene';
+import { fixturePoint, fixtureScene, fixtureTerrainBytes } from '../support/fixtureScene';
 import { fakeDocument } from './support/fakeRenderer';
 
 /** 测试用的小沙盘，添一条“田”的点缀（不然田的标记全是 0，拆出来的那一份就什么也没查到）。每次给一份新的。 */
@@ -512,5 +512,144 @@ describe('不给假的取图时，用浏览器的 Image 取', () => {
     const { job } = begin(gone.signal);
     expect(FakeImage.made.flatMap((image) => image.srcs)).toEqual([]);
     expect((await job.finish(scene, ground, terrain, style.ground)).kind).toBe('live');
+  });
+});
+
+// ---------------------------------------------------------------- 画笔的两样痕迹是样式的数
+
+describe('画笔的两样痕迹（顺着坡的皴，四边的空绢）：样式写了才画，画几成是样式的数（GroundStyle.marks）', () => {
+  /** 这种样式换一份 marks 以后画出来的颜色。 */
+  const paintedWith = (marks: { strokes: number; edge: number } | undefined): Uint8Array => paintColour(ground, { ...style.ground, marks }).colour;
+  /** 两份颜色差在哪些点上：点的序号。 */
+  const differing = (a: Uint8Array, b: Uint8Array): number[] => {
+    const out: number[] = [];
+    for (let k = 0; k < a.length; k += 4) if (a[k] !== b[k] || a[k + 1] !== b[k + 1] || a[k + 2] !== b[k + 2] || a[k + 3] !== b[k + 3]) out.push(k / 4);
+    return out;
+  };
+  /** 一个点离沙盘的边多少米（颜色图每 10 米一个点）。 */
+  const edgeM = (index: number): number => {
+    const i = index % painted.w;
+    const j = Math.floor(index / painted.w);
+    return Math.min(i, painted.w - 1 - i, j, painted.h - 1 - j) * 10;
+  };
+  const none = paintedWith(undefined);
+
+  it('这座小沙盘用的样式（宋代青绿设色）写着两样：照它画的，就是样张的画法（皴照画，空绢最多六成二）', () => {
+    expect(style.ground.marks).toEqual({ strokes: 1, edge: 0.62 });
+    expect(differing(painted.colour, paintedWith({ strokes: 1, edge: 0.62 }))).toEqual([]);
+  });
+
+  it('不写，和两样都写 0，画出来一个字节不差：两样都不画', () => {
+    expect(differing(none, paintedWith({ strokes: 0, edge: 0 }))).toEqual([]);
+    // 不画的同画的不一样（这座小沙盘上两样都画得到）
+    expect(differing(none, painted.colour).length).toBeGreaterThan(1000);
+  });
+
+  it('只画四边的空绢：同两样都不画的差的点都在离边 800 米以内，离边远的一个点也不差；写得小一点，颜色就淡一点（0.61 和 0.62 画出来不一样）', () => {
+    const edgeOnly = paintedWith({ strokes: 0, edge: 0.62 });
+    const changed = differing(none, edgeOnly);
+    expect(changed.length).toBeGreaterThan(1000);
+    expect(Math.max(...changed.map(edgeM))).toBeLessThanOrEqual(800);
+    expect(differing(edgeOnly, paintedWith({ strokes: 0, edge: 0.61 })).length).toBeGreaterThan(0);
+    expect(differing(painted.colour, paintedWith({ strokes: 1, edge: 0.61 })).length).toBeGreaterThan(0);
+  });
+
+  it('只画皴：差的点都在山上（比平地高出山脚那一带起头的数的地方），平地上一个点也不差；画一半（0.5）同画足、同不画都不一样', () => {
+    const strokesOnly = paintedWith({ strokes: 1, edge: 0 });
+    const changed = differing(none, strokesOnly);
+    expect(changed.length).toBeGreaterThan(100);
+    // 山脚那一带从比平地高 2.4 米起；上色时高度上加了一点不匀（最多四五米），所以这里只说“比平地高”
+    for (const index of changed) {
+      const i = index % painted.w;
+      const j = Math.floor(index / painted.w);
+      // 颜色图是地面网格的两倍密：取这一点四周网格上最高的一处
+      const gi = Math.min(ground.nx - 1, Math.round(i / 2));
+      const gj = Math.min(ground.nz - 1, Math.round(j / 2));
+      let top = -Infinity;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        const x = Math.min(ground.nx - 1, Math.max(0, gi + di));
+        const z = Math.min(ground.nz - 1, Math.max(0, gj + dj));
+        top = Math.max(top, ground.h[z * ground.nx + x]);
+      }
+      expect(top).toBeGreaterThan(ground.baseM);
+    }
+    const half = paintedWith({ strokes: 0.5, edge: 0 });
+    expect(differing(half, strokesOnly).length).toBeGreaterThan(0);
+    expect(differing(half, none).length).toBeGreaterThan(0);
+    // 两样各管各的：两样都画 = 皴画在的点 ∪ 空绢画在的点
+    const both = new Set(differing(none, painted.colour));
+    for (const index of changed) expect(both.has(index) || edgeM(index) <= 800).toBe(true);
+  });
+
+  it('编一种不写这两样的样式（别的同宋代青绿设色一样）：画出来同两样都写 0 的一个字节不差，画两遍一样；彩绘地形模型就是不写的', () => {
+    const plain = { ...style.ground, marks: undefined };
+    const a = paintColour(ground, plain).colour;
+    const b = paintColour(ground, plain).colour;
+    expect(differing(a, b)).toEqual([]);
+    expect(differing(a, none)).toEqual([]);
+    // 彩绘地形模型就是不写的
+    expect(styleFor('painted-relief').ground.marks).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- 没有城墙的沙盘上的街
+
+describe('没有城墙的沙盘上，点缀里写了线的街（roads 的 type: street）', () => {
+  /** 测试用的小沙盘去掉城墙和摆在它上面的东西、去掉原来的点缀，只留给的这几条。 */
+  const without = (dressing: StopScene['dressing']): StopScene => {
+    const made = fixtureScene();
+    made.things = [];
+    made.terrain.edits = made.terrain.edits.filter((edit) => edit.op !== 'level' || edit.inside === undefined);
+    made.dressing = dressing;
+    made.strips = [];
+    for (const section of made.sections) section.strips = [];
+    return made;
+  };
+  const line: [number, number][] = [fixturePoint(-900, -300), fixturePoint(-200, -260), fixturePoint(500, -320)];
+  const street = (type: 'street' | 'road'): StopScene['dressing'] => [{ id: 'street', name: '街', kind: 'roads', line, params: { type }, class: 'dressing', basis: '测试里添的。', sourceIds: [] }];
+  const paintOf = (made: StopScene): { colour: Uint8Array; ground: ReturnType<typeof buildFields> } => {
+    const madeGround = buildFields(made, readDem(made.terrain, terrain));
+    return { colour: paintColour(madeGround, style.ground).colour, ground: madeGround };
+  };
+
+  it('照样画出来：同城外的路是一样的一道线（一个字节不差），颜色往样式里“路”的那一种靠，只在线的两边二十几米里；没有城墙，就没有“城里的地面”那一套', () => {
+    const bare = paintOf(without([]));
+    const asStreet = paintOf(without(street('street')));
+    const asRoad = paintOf(without(street('road')));
+    expect(bare.ground.cities).toEqual([]);
+    expect(asStreet.ground.cities).toEqual([]);
+    expect(asStreet.ground.roads.map((road) => road.type)).toEqual(['street']);
+    // 同城外的路一个字节不差
+    expect(asStreet.colour).toEqual(asRoad.colour);
+    // 差在哪些点上：都在线的两边（线抹圆以后离写的折线不远，这里留到 40 米）
+    const w = painted.w;
+    const local = line.map((p) => frameCoords(scene.frame).toLocal(p));
+    const toLine = (x: number, z: number): number => {
+      let best = Infinity;
+      for (let n = 0; n + 1 < local.length; n++) {
+        const [ax, az] = local[n];
+        const [bx, bz] = local[n + 1];
+        const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2)));
+        best = Math.min(best, Math.hypot(x - (ax + (bx - ax) * t), z - (az + (bz - az) * t)));
+      }
+      return best;
+    };
+    const path = [1, 3, 5].map((at) => parseInt(style.ground.colours.path.slice(at, at + 2), 16));
+    let changed = 0;
+    let closer = 0;
+    for (let k = 0; k < bare.colour.length; k += 4) {
+      if (bare.colour[k] === asStreet.colour[k] && bare.colour[k + 1] === asStreet.colour[k + 1] && bare.colour[k + 2] === asStreet.colour[k + 2]) continue;
+      changed++;
+      const index = k / 4;
+      const x = bare.ground.x0 + (index % w) * 10;
+      const z = bare.ground.z0 + Math.floor(index / w) * 10;
+      expect(toLine(x, z)).toBeLessThan(40);
+      const before = [0, 1, 2].reduce((sum, c) => sum + Math.abs(bare.colour[k + c] - path[c]), 0);
+      const after = [0, 1, 2].reduce((sum, c) => sum + Math.abs(asStreet.colour[k + c] - path[c]), 0);
+      if (after < before) closer++;
+    }
+    expect(changed).toBeGreaterThan(200);
+    // 差的点里十有八九是往“路”的颜色靠近了（剩下的是差一级的取整）
+    expect(closer).toBeGreaterThan(changed * 0.9);
   });
 });

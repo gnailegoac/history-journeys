@@ -6,14 +6,15 @@
 // ---------------------------------------------------------------- 摆件
 
 /** 零件库里有的东西。添一种零件要改程序，先添在这里和下面三张表里。 */
-export const THING_KINDS = ['wall', 'gate', 'tower', 'pavilion', 'hall-group', 'house', 'dike', 'bank', 'timber-bank', 'cliff', 'earth-wall', 'small-gate', 'pontoon-bridge', 'pool', 'grave-mound'] as const;
+export const THING_KINDS = ['wall', 'gate', 'tower', 'pavilion', 'hall-group', 'house', 'dike', 'bank', 'timber-bank', 'cliff', 'earth-wall', 'small-gate', 'pontoon-bridge', 'pool', 'grave-mound', 'house-row', 'block', 'church', 'round-tower', 'stone-bridge'] as const;
 export type ThingKind = (typeof THING_KINDS)[number];
 
 /**
  * 只有一部分沙盘用得着的零件：造它的程序不在沙盘程序里，按“家”分块，用到时才下载（登记在 src/stage/families.ts）。
- * 树、石头的 type 里也有这样的（bamboo、cypress、shore），登记在同一处。
+ * 树、石头的 type 里也有这样的（bamboo、cypress、shore、orchard、avenue、wood），登记在同一处。
+ * 末尾五种是 town 这一家的（一座十八世纪的小城）：成排的房屋、单座的房屋、教堂、圆塔、石桥。
  */
-export const FAMILY_THING_KINDS = ['cliff', 'earth-wall', 'small-gate', 'pontoon-bridge', 'pool', 'grave-mound'] as const satisfies readonly ThingKind[];
+export const FAMILY_THING_KINDS = ['cliff', 'earth-wall', 'small-gate', 'pontoon-bridge', 'pool', 'grave-mound', 'house-row', 'block', 'church', 'round-tower', 'stone-bridge'] as const satisfies readonly ThingKind[];
 export type FamilyThingKind = (typeof FAMILY_THING_KINDS)[number];
 
 /** 参数的样子：一个数，是或否，或者几个词里选一个。 */
@@ -56,6 +57,15 @@ export const THING_PARAMS = {
   pool: { size: ['small', 'large'], stone: 'boolean' },
   /** 坟：一座圆的土冢。 */
   'grave-mound': { size: ['small', 'large'] },
+  /**
+   * town 这一家的五种：这里各留一行空的。它们认哪些参数写在那一家自己的文件夹里（src/stage/three/families/town/params.ts），
+   * 那一家的程序和校验都从那里读——添一个参数、改一个名字只动那一家，不动这张哪一座沙盘都带着的表。
+   */
+  'house-row': {},
+  block: {},
+  church: {},
+  'round-tower': {},
+  'stone-bridge': {},
 } as const satisfies Record<ThingKind, Record<string, ParamType>>;
 
 /** 各种零件的位置怎么写：point 是一个点（at），line 是一条线（line），ring 是一圈闭合的线（line，最后一点不用重复第一点）。 */
@@ -75,6 +85,13 @@ export const THING_PLACING: Record<ThingKind, 'point' | 'line' | 'ring'> = {
   'pontoon-bridge': 'line',
   pool: 'point',
   'grave-mound': 'point',
+  /** 成排的房屋：线是临街的那一面。 */
+  'house-row': 'line',
+  block: 'point',
+  church: 'point',
+  'round-tower': 'point',
+  /** 石桥：线是两个点，从这一岸到那一岸。 */
+  'stone-bridge': 'line',
 };
 
 /**
@@ -97,6 +114,11 @@ export const THING_HOSTS: Record<ThingKind, readonly ThingKind[]> = {
   'pontoon-bridge': [],
   pool: [],
   'grave-mound': [],
+  'house-row': [],
+  block: [],
+  church: [],
+  'round-tower': [],
+  'stone-bridge': [],
 };
 
 // ---------------------------------------------------------------- 点缀
@@ -112,8 +134,11 @@ export const DRESSING_PARAMS = {
   villages: { count: 'number', seed: 'number' },
   /** 田。green：青苗，整块画成草绿色（只给写了 area 的）。 */
   fields: { seed: 'number', green: 'boolean' },
-  /** 树。type：杂树、松、柳、果树、竹、柏（后两种的程序按家分块）。young：刚种下几年的小松树（只给松）。 */
-  trees: { type: ['mixed', 'pine', 'willow', 'fruit', 'bamboo', 'cypress'], density: 'number', radiusM: 'number', seed: 'number', young: 'boolean' },
+  /**
+   * 树。type：杂树、松、柳、果树、竹、柏（后两种的程序按家分块）。young：刚种下几年的小松树（只给松）。
+   * 末尾三种是 town 这一家的名字：orchard 园子里的小果树，avenue 成行的树，wood 成片的林子。
+   */
+  trees: { type: ['mixed', 'pine', 'willow', 'fruit', 'bamboo', 'cypress', 'orchard', 'avenue', 'wood'], density: 'number', radiusM: 'number', seed: 'number', young: 'boolean' },
   /** 船。type：货船还是小船；moored：系着不动。 */
   boats: { type: ['cargo', 'small'], count: 'number', moored: 'boolean', radiusM: 'number', seed: 'number' },
   /** 露着的石头。shore 是只在水落时露出来的（程序按家分块）。 */

@@ -14,13 +14,13 @@
 
 import { describe, expect, it } from 'vitest';
 import { contentKey } from '../../src/domain/contentKey';
-import type { TableScene } from '../../src/domain/scene';
+import type { StopScene, TableScene } from '../../src/domain/scene';
 import type { StillManifest } from '../../src/domain/stills';
 import type { Figure } from '../../src/domain/types';
 import { FAMILIES } from '../../src/stage/families';
 import { MADE_FILES_PENDING, isPending } from '../support/pendingTables';
 import { pictureKey } from '../support/pictureKey';
-import { FAMILY_FOLDER, LEFT_OUT_FILES, ROUTE_LEVEL_FILES, STYLE_FILES, programKey, styleFilesIn, tableFiles } from '../support/programKey';
+import { FAMILY_FOLDER, LEFT_OUT_FILES, ROUTE_LEVEL_FILES, STYLE_FILES, STYLE_ROUTE_FILES, programKey, styleFilesIn, tableFiles } from '../support/programKey';
 import { fixtureStills } from '../support/stills-fixture';
 import { madeFromNow, programVersions, readFile, readProgramFiles, readTableFiles, staleStills, tableUse, type MadeFromNow } from '../support/stillsTool';
 
@@ -189,7 +189,7 @@ describe.each(tables)('$figureId/$stopId：照磁盘上现在的文件算“照�
     expect(staleStills(name, manifest, { ...now, madeFrom: { ...now.madeFrom, terrain: contentKey(terrain) } })).toEqual([expect.stringContaining('地形文件换过了')]);
   });
 
-  it('程序的记号只算这座沙盘用得着的：共用的、它的样式的、它用到的零件的、（全程沙盘）它才用的那一块，改一个字节就旧；别的样式的、没用到的零件的、小像的、读内容的程序改了不旧', { timeout: 60_000 }, () => {
+  it('程序的记号只算这座沙盘用得着的：共用的、它的样式的（站点沙盘是整个文件夹，全程沙盘是它取的那一半）、它用到的零件的、（全程沙盘）它才用的那一块，改一个字节就旧；别的样式的、没用到的零件的、小像的、读内容的程序改了不旧，全程沙盘上站点沙盘才用的那一半样式改了也不旧', { timeout: 60_000 }, () => {
     const name = stopName(figureId, stopId);
     const scene = JSON.parse(sceneText()) as TableScene;
     const use = tableUse(scene);
@@ -212,7 +212,12 @@ describe.each(tables)('$figureId/$stopId：照磁盘上现在的文件算“照�
     // 它的样式的每一个文件：旧。是哪些文件，照磁盘上的文件和算记号的那条规矩问（表里点了名的，和以样式的名字命名的子文件夹里的），至少有一个
     const styleFiles = styleFilesIn(Object.keys(all), scene.style);
     expect(styleFiles.length, `磁盘上没有找到“${scene.style}”这种样式自己的文件`).toBeGreaterThan(0);
-    for (const path of styleFiles) expect(stale(touch(path)), path).toBe(true);
+    // 站点沙盘：每一个都旧。全程沙盘只取这种样式的一半：单子上（STYLE_ROUTE_FILES）那一行的几个旧，别的（站点沙盘才用的那一半）不旧
+    const half = STYLE_ROUTE_FILES[scene.style];
+    expect(half.length, scene.style).toBeGreaterThan(0);
+    for (const path of half) expect(styleFiles, path).toContain(path);
+    for (const path of styleFiles) expect(stale(touch(path)), path).toBe(use.route ? half.includes(path) : true);
+    if (use.route) expect(styleFiles.filter((path) => !half.includes(path)).length, '站点沙盘才用的那一半至少有一个文件').toBeGreaterThan(0);
     // 零件：场景里写到了的那几家旧，没写到的不旧（哪几家是照场景文件和登记表算的，和沙盘程序一样）
     for (const family of FAMILIES) expect(stale(touch(`${FAMILY_FOLDER}${family.name}.ts`)), family.name).toBe(use.families.includes(family.name));
     // 全程沙盘才用的那一块：只有全程沙盘旧
@@ -269,13 +274,16 @@ describe('su-shi 的四座沙盘：程序里改了哪一块，旧的正好是哪
     expect(HIS.filter((key) => tableUse(scenes[key]).route)).toEqual(['su-shi/route']);
   });
 
-  it('一个共用的文件、他的样式的一个文件改一个字节：四座都旧', { timeout: 60_000 }, () => {
+  it('一个共用的文件改一个字节：四座都旧；他的样式里每一座沙盘都用的那一半（那一半的入口、装裱和座子）改一个字节：四座都旧；站点沙盘才用的那一半改一个字节：三座站点沙盘旧，全程沙盘不旧', { timeout: 60_000 }, () => {
     expect(staleAfter(touched('src/stage/three/view.ts'))).toEqual(HIS);
     expect(staleAfter(touched('tests/tools/make-stills.spec.ts'))).toEqual(HIS);
     // 他的样式的文件：照磁盘上的文件和算记号的那条规矩问，至少有一个（搬进以样式的名字命名的子文件夹以后也查得到）
     const his = styleFilesIn(Object.keys(readProgramFiles()), 'song-qinglv');
     expect(his.length, '磁盘上没有找到 song-qinglv 这种样式自己的文件').toBeGreaterThan(0);
-    for (const path of his) expect(staleAfter(touched(path)), path).toEqual(HIS);
+    const half = STYLE_ROUTE_FILES['song-qinglv'];
+    expect(his.filter((path) => half.includes(path)).map((path) => path.slice(path.lastIndexOf('/') + 1)).sort()).toEqual(['song-qinglv-route.ts', 'stand.ts']);
+    expect(his.filter((path) => !half.includes(path)).map((path) => path.slice(path.lastIndexOf('/') + 1)).sort()).toEqual(['figure.ts', 'song-qinglv.ts']);
+    for (const path of his) expect(staleAfter(touched(path)), path).toEqual(half.includes(path) ? HIS : HIS.filter((key) => key !== 'su-shi/route'));
   });
 
   it('一家零件的文件改一个字节：旧的正好是用到它的那几座——石和土只有黄州，草木是黄州和眉州，小工程只有眉州', { timeout: 60_000 }, () => {
@@ -327,24 +335,37 @@ describe('goethe 的两座沙盘（全程沙盘，和还在做的魏玛）：程
     return { ...all, [path]: new Uint8Array([...(path in all ? all[path] : readFile(path)), 0x20]) };
   };
 
-  it('全程沙盘在要查的沙盘里，魏玛还在做（在“还没做出来”的表里）、定格图还没有拍、不在要查的里面；一家零件也不用，样式都是彩绘地形模型，只有 route 是全程沙盘', () => {
+  it('全程沙盘在要查的沙盘里，魏玛还在做（在“还没做出来”的表里）、定格图还没有拍、不在要查的里面；全程沙盘一家零件也不用，魏玛摆上了自己的房屋或者树就用 town 这一家、别的家一家也不用；样式都是彩绘地形模型，只有 route 是全程沙盘', () => {
     const checked = tables.map((table) => `${table.figureId}/${table.stopId}`);
     expect(checked).toContain('goethe/route');
     // 表里的沙盘“定格图旧不旧”不查；它从表里拿掉的那一天，这一句要改成两座都在
     expect(checked.includes('goethe/weimar-1')).toBe(!MADE_FILES_PENDING.includes('goethe/weimar-1'));
     expect(MADE_FILES_PENDING).toContain('goethe/weimar-1');
-    expect(Object.fromEntries(HIS.map((key) => [key, tableUse(scenes[key]).families]))).toEqual({ 'goethe/route': [], 'goethe/weimar-1': [] });
+    // 魏玛：场景里写到了 town 这一家管的东西（登记表里它那一行的 holds）就取这一家；一样也没写到，一家也不取。头一位人物的三家它不用
+    const weimar = scenes['goethe/weimar-1'] as StopScene;
+    const held = FAMILIES.find((family) => family.name === 'town')?.holds ?? [];
+    expect(held).toContain('block');
+    const written = [...weimar.things.map((thing) => thing.kind as string), ...weimar.dressing.map((rule) => `${rule.kind}:${String(rule.params?.type)}`)];
+    const usesTown = written.some((name) => held.includes(name));
+    if (weimar.things.length > 0) expect(usesTown, '魏玛摆的摆件都是 town 这一家的').toBe(true);
+    expect(Object.fromEntries(HIS.map((key) => [key, tableUse(scenes[key]).families]))).toEqual({ 'goethe/route': [], 'goethe/weimar-1': usesTown ? ['town'] : [] });
     for (const key of HIS) expect(tableUse(scenes[key]).style, key).toBe('painted-relief');
     expect(HIS.filter((key) => tableUse(scenes[key]).route)).toEqual(['goethe/route']);
   });
 
-  it('他的样式的一个文件改一个字节：他的两座都旧（站点沙盘才用的那一半也算在全程沙盘的记号里），苏轼的四座一座也不旧', { timeout: 60_000 }, () => {
+  it('他的样式里每一座沙盘都用的那一半（那一半的入口、匣子）改一个字节：他的两座都旧；站点沙盘才用的那一半（整套的入口、模型跟着远近变的那张表）改一个字节：只有魏玛旧，他的全程沙盘不旧；苏轼的四座哪一样都不旧', { timeout: 60_000 }, () => {
     const his = styleFilesIn(Object.keys(readProgramFiles()), 'painted-relief');
     // 两半各一个文件，模型跟着远近变的那张表，匣子
     expect(his.map((path) => path.slice(path.lastIndexOf('/') + 1)).sort()).toEqual(['figure.ts', 'painted-relief-route.ts', 'painted-relief.ts', 'stand.ts']);
-    for (const path of his) expect(staleAfter(touched(path)), path).toEqual(HIS);
-    // 反过来：苏轼的样式的文件改了，他的两座不旧
-    for (const path of styleFilesIn(Object.keys(readProgramFiles()), 'song-qinglv')) expect(staleAfter(touched(path)), path).toEqual(OTHERS);
+    const half = STYLE_ROUTE_FILES['painted-relief'];
+    expect(his.filter((path) => half.includes(path)).map((path) => path.slice(path.lastIndexOf('/') + 1)).sort()).toEqual(['painted-relief-route.ts', 'stand.ts']);
+    for (const path of his) expect(staleAfter(touched(path)), path).toEqual(half.includes(path) ? HIS : ['goethe/weimar-1']);
+    // 反过来：苏轼的样式的文件改了，他的两座不旧；旧的是苏轼的——那一半的文件四座，站点沙盘才用的那一半三座站点沙盘
+    const songHalf = STYLE_ROUTE_FILES['song-qinglv'];
+    for (const path of styleFilesIn(Object.keys(readProgramFiles()), 'song-qinglv')) expect(staleAfter(touched(path)), path).toEqual(songHalf.includes(path) ? OTHERS : OTHERS.filter((key) => key !== 'su-shi/route'));
+    // town 这一家的两个文件（入口，和它自己的参数表）：旧的只会是魏玛——它摆上了这一家的东西才旧；全程沙盘和苏轼的四座不旧
+    const usesTown = tableUse(scenes['goethe/weimar-1']).families.includes('town');
+    for (const path of [`${FAMILY_FOLDER}town.ts`, `${FAMILY_FOLDER}town/params.ts`]) expect(staleAfter(touched(path)), path).toEqual(usesTown ? ['goethe/weimar-1'] : []);
   });
 
   it('全程沙盘才用的那一块改一个字节：旧的是两位人物的全程沙盘，魏玛不旧；一个共用的文件改了，六座都旧', { timeout: 60_000 }, () => {

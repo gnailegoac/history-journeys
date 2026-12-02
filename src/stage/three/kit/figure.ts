@@ -15,7 +15,7 @@ import type { LngLat } from '../../../domain/types';
 import { yardLayout } from '../../ground';
 import { smoothstep } from '../../ground/num';
 import type { Vec2 } from '../../ground/types';
-import type { FigureClass, FigureRule, StageStyle } from '../internal';
+import type { FigureClass, FigureRule, KindFigure, StageStyle } from '../internal';
 
 // ---------------------------------------------------------------- 折算过的远近
 
@@ -84,6 +84,12 @@ export function closeTrees(style: StageStyle, D: number): number {
 
 // ---------------------------------------------------------------- 一样摆件算哪一类
 
+/**
+ * 样式里对这样摆件说的（它跟着哪一类变、题签抬多高、占多大一块）；这种样式没有写它那一种的是 undefined。
+ * 造它的程序、分组、题签、种树的都从这一处问，各处才对得上。
+ */
+export const kindFigure = (thing: SceneThing, style: StageStyle): KindFigure | undefined => style.kinds?.[thing.kind]?.(thing);
+
 /** 这样摆件摆在哪种东西上：城门、城墙，或者地上（null）。on 写的东西找不到时当作摆在地上，和零件库一样。 */
 function hostKind(thing: SceneThing, scene: StopScene): ThingKind | null {
   if (!thing.on) return null;
@@ -114,8 +120,9 @@ function insideAWall(at: LngLat, scene: StopScene): boolean {
  * wallTop、shed，在地上是 pavilion、hut；院落在城墙里面是 yardCity，在外面是 yardOut。
  * 模型放大多少和题签抬多高要照同一类算，两边才对得上。
  * 挨着一座小建筑、跟着它整组放大的东西（见 figureGroups）用那一组的类，不用这里给的。
+ * 沙盘程序自己不造的那些种（按家分块的）这里不认得：样式里写了它的（style.kinds）照样式说的，没写的不乘。
  */
-export function liftClass(thing: SceneThing, scene: StopScene): FigureClass | null {
+export function liftClass(thing: SceneThing, scene: StopScene, style: StageStyle): FigureClass | null {
   switch (thing.kind) {
     case 'wall':
     case 'gate':
@@ -131,9 +138,9 @@ export function liftClass(thing: SceneThing, scene: StopScene): FigureClass | nu
       return hostKind(thing, scene) === 'wall' ? 'shed' : 'hut';
     case 'hall-group':
       return thing.at && insideAWall(thing.at, scene) ? 'yardCity' : 'yardOut';
-    // 堤、土坡、木岸、崖壁、矮土墙、小门、浮桥、池：不乘
+    // 堤、土坡、木岸、崖壁、矮土墙、小门、浮桥、池：不乘（样式里另写了的照样式）
     default:
-      return null;
+      return kindFigure(thing, style)?.cls ?? null;
   }
 }
 
@@ -160,8 +167,9 @@ interface Plot {
  * 立在地上的单座的屋、亭、一组院落近看时各占多大一块；别的摆件不当主角，是 null。
  * 数是照零件库里这几样模型的大小写的（kit/things.ts）：屋的顶宽 29、长 32 米，带篱笆的算到篱笆那一圈（宽 52、长 56）；
  * 亭的顶 42 米见方；院落是围墙那一圈（yardLayout）。那边改了大小，这里要跟着改。
+ * 沙盘程序自己不造的那些种：样式里给它写了一块的（style.kinds）就是主角，照样式写的。
  */
-function plotOf(thing: SceneThing): Plot | null {
+function plotOf(thing: SceneThing, style: StageStyle): Plot | null {
   if (thing.kind === 'house') {
     return thingParams('house', thing.params).fence ? { halfX: 26, back: -28, front: 28 } : { halfX: 14.5, back: -16, front: 16 };
   }
@@ -172,7 +180,7 @@ function plotOf(thing: SceneThing): Plot | null {
     const yard = yardLayout(thingParams('hall-group', thing.params).halls ?? 2);
     return { halfX: yard.halfWidth, back: yard.back, front: yard.front };
   }
-  return null;
+  return kindFigure(thing, style)?.plot ?? null;
 }
 
 /** 两样东西有没有哪一小节是同时在场的。都没写 when 就是一直都在。 */
@@ -207,8 +215,8 @@ export function figureGroups(scene: StopScene, style: StageStyle): FigureGroup[]
       host.members.push(thing.id);
       continue;
     }
-    const plot = plotOf(thing);
-    const cls = liftClass(thing, scene);
+    const plot = plotOf(thing, style);
+    const cls = liftClass(thing, scene, style);
     if (!plot || !cls) continue;
     const [x, z] = coords.toLocal(thing.at);
     // 正面朝哪边：0 朝北，顺时针，不写是朝南（和零件库的 facingRy、地面的 yardOf 一样）

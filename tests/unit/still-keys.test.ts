@@ -30,6 +30,7 @@ import {
   ROUTE_LEVEL_FILES,
   STYLE_FILES,
   STYLE_FOLDER,
+  STYLE_ROUTE_FILES,
   STYLE_SHARED_FILES,
   inTableKey,
   isProgramPath,
@@ -358,8 +359,8 @@ describe('沙盘程序和拍照工具的记号（programKey）', () => {
       expect(programPart(path), path).toEqual({ part: 'style', style: 'song-qinglv' });
       expect(fileExists(path), `${path} 这个文件不在了`).toBe(true);
     }
-    // 彩绘地形模型自己的两个文件：每一座沙盘都用的那一半（它只有这一半），匣子
-    for (const name of ['painted-relief-route.ts', 'stand.ts']) {
+    // 彩绘地形模型自己的四个文件：整套的入口，每一座沙盘都用的那一半，模型跟着远近怎么变的表，匣子
+    for (const name of ['painted-relief.ts', 'painted-relief-route.ts', 'figure.ts', 'stand.ts']) {
       const path = `src/stage/three/style/painted-relief/${name}`;
       expect(programPart(path), path).toEqual({ part: 'style', style: 'painted-relief' });
       expect(fileExists(path), `${path} 这个文件不在了`).toBe(true);
@@ -376,6 +377,12 @@ describe('沙盘程序和拍照工具的记号（programKey）', () => {
     // 一种样式的文件都在以它的名字命名的文件夹里：每一行都是空的，行留着（有这一行，那个文件夹才算一种认得的样式）。
     // 登记表里有几种样式，这里就有几行
     expect(STYLE_FILES).toEqual({ 'song-qinglv': [], 'painted-relief': [] });
+    // 全程沙盘只算一种样式的哪几个文件：那一半的入口，和装裱和座子。登记表里有几种样式，这里就有几行
+    expect(STYLE_ROUTE_FILES).toEqual({
+      'song-qinglv': ['src/stage/three/style/song-qinglv/song-qinglv-route.ts', 'src/stage/three/style/song-qinglv/stand.ts'],
+      'painted-relief': ['src/stage/three/style/painted-relief/painted-relief-route.ts', 'src/stage/three/style/painted-relief/stand.ts'],
+    });
+    for (const path of Object.values(STYLE_ROUTE_FILES).flat()) expect(fileExists(path), `${path} 这个文件不在了`).toBe(true);
     expect(FAMILY_FOLDER).toBe('src/stage/three/families/');
   });
 
@@ -548,6 +555,48 @@ describe('一座沙盘的记号里算哪些文件（inTableKey、tableFiles）�
       for (const name of names) expect(inTableKey(path, tables[name], styles), `${path} ${name}`).toBe(false);
     }
   });
+
+  it('全程沙盘只算它的样式的一半：单子上写了这种样式的全程沙盘算哪几个文件的，站点沙盘才用的那一半改了、添了文件，全程沙盘不旧，站点沙盘照旧都旧；单子上的文件改了，四座都旧；单子上没有的样式，全程沙盘照旧把它的文件全算上', () => {
+    /** 甲这种样式的全程沙盘只算 styleA.ts（编出来的那一半的入口）；styleAFigure.ts 是站点沙盘才用的那一半。 */
+    const half = { 'style-a': ['src/stage/three/style/styleA.ts'] };
+    const keysWith = (from: Record<string, string>): Record<string, string> => Object.fromEntries(names.map((name) => [name, programKey(tableFiles(from, tables[name], styles, half), versions)]));
+    const baseWith = keysWith(files);
+    const staleWith = (from: Record<string, string>): string[] => names.filter((name) => keysWith(from)[name] !== baseWith[name]);
+    // 全程沙盘的记号里没有站点沙盘才用的那一半；站点沙盘的记号里两半都在
+    expect(Object.keys(tableFiles(files, tables.route, styles, half)).filter((path) => path.startsWith(STYLE_FOLDER)).sort()).toEqual(['src/stage/three/style/index.ts', 'src/stage/three/style/styleA.ts']);
+    for (const name of ['cliff', 'garden', 'plain']) {
+      expect(Object.keys(tableFiles(files, tables[name], styles, half)), name).toEqual(expect.arrayContaining(['src/stage/three/style/styleA.ts', 'src/stage/three/style/styleAFigure.ts']));
+      // 站点沙盘的记号同没有这张单子的时候一个字不差
+      expect(baseWith[name], name).toBe(base[name]);
+    }
+    expect(baseWith.route).not.toBe(base.route);
+    // 站点沙盘才用的那一半：改它、在那一半里添一个文件，全程沙盘不旧
+    expect(staleWith(touch('src/stage/three/style/styleAFigure.ts'))).toEqual(['cliff', 'garden', 'plain']);
+    expect(inTableKey('src/stage/three/style/styleAFigure.ts', tables.route, styles, half)).toBe(false);
+    const more = { ...styles, 'style-a': [...styles['style-a'], 'src/stage/three/style/styleAKinds.ts'] };
+    const withMore = { ...files, 'src/stage/three/style/styleAKinds.ts': 'kinds\n' };
+    expect(names.filter((name) => programKey(tableFiles(withMore, tables[name], more, half), versions) !== baseWith[name])).toEqual(['cliff', 'garden', 'plain']);
+    // 单子上的那个文件：四座都旧
+    expect(staleWith(touch('src/stage/three/style/styleA.ts'))).toEqual(names);
+    // 单子上没有的样式（这里一行也不交）：全程沙盘把这种样式的文件全算上，同原来一样
+    expect(Object.keys(tableFiles(files, tables.route, styles, {})).sort()).toEqual(Object.keys(tableFiles(files, tables.route, styles)).sort());
+    expect(inTableKey('src/stage/three/style/styleAFigure.ts', tables.route, styles, {})).toBe(true);
+    // 别的样式的那一行不管这座沙盘的事
+    expect(inTableKey('src/stage/three/style/styleAFigure.ts', tables.route, styles, { 'style-b': [] })).toBe(true);
+    // 登记表里的两种样式：全程沙盘不算站点沙盘才用的那一半，站点沙盘算
+    for (const id of ['song-qinglv', 'painted-relief']) {
+      const route: TableUse = { style: id, families: [], route: true };
+      const stop: TableUse = { style: id, families: [], route: false };
+      for (const name of [`${id}.ts`, 'figure.ts']) {
+        expect(inTableKey(`${STYLE_FOLDER}${id}/${name}`, route), `${id}/${name}`).toBe(false);
+        expect(inTableKey(`${STYLE_FOLDER}${id}/${name}`, stop), `${id}/${name}`).toBe(true);
+      }
+      for (const name of [`${id}-route.ts`, 'stand.ts']) {
+        expect(inTableKey(`${STYLE_FOLDER}${id}/${name}`, route), `${id}/${name}`).toBe(true);
+        expect(inTableKey(`${STYLE_FOLDER}${id}/${name}`, stop), `${id}/${name}`).toBe(true);
+      }
+    }
+  });
 });
 
 describe('磁盘上的文件各归哪一类：样式、零件、全程沙盘才用的那一块', () => {
@@ -686,24 +735,42 @@ describe('磁盘上的文件各归哪一类：样式、零件、全程沙盘才�
   /** 全程沙盘另外装进来的三个：题签绕着摆的办法，算小像站在哪的，小像的程序（见 LEFT_OUT_FILES）。 */
   const OUTSIDE_ROUTE_TABLE = ['src/stage/overlay/placeAround.ts', 'src/stage/pieceWhere.ts', 'src/stage/three/piece.ts'];
 
+  /** 样式的登记表（src/stage/styles.ts）里 id 这一行的 loadRoute 取的是哪个文件：全程沙盘取这种样式，取的就是它。找不到是 null。 */
+  const routeEntryOf = (id: string): string | null => {
+    const row = text('src/stage/styles.ts')
+      .split('\n')
+      .find((line) => line.includes(`id: '${id}'`));
+    const spec = row ? /loadRoute:\s*\(\)\s*=>\s*import\(\s*['"]([^'"]+)['"]\s*\)/.exec(row)?.[1] : undefined;
+    return spec ? `${resolved('src/stage/styles.ts', spec)}.ts` : null;
+  };
+
   /**
    * 从拍照的那一页装的头一个文件起，顺着运行时的引入一个一个找下去：use 这座沙盘的画面会装进哪些文件（只找项目里的，库不算）。
    * 写在文件头上的引入都跟；用到时才取的（import(…)），取的要是一家零件、全程沙盘才用的那一块、一种样式的文件，
-   * 只有这座沙盘用得着才跟——沙盘程序就是这样取的（哪几家照 familiesOf，全程沙盘那一块只有全程沙盘取）。
+   * 只有这座沙盘用得着才跟——沙盘程序就是这样取的（哪几家照 familiesOf，全程沙盘那一块只有全程沙盘取；
+   * 样式是站点沙盘取整套、全程沙盘只取登记表里那一行的 loadRoute 取的那一半，见 src/stage/three/style/index.ts 的 loadStyle）。
+   * 照沙盘挑着取的样式文件只有登记表（src/stage/styles.ts）里的那几行；别的文件里用到时才取的样式文件都跟。
+   * 取来的文件自己在文件头上引的照常都跟：全程沙盘取的那一半要是引了站点沙盘才用的文件，这里找得到。
    * extra 是“假如磁盘上还有这些文件、这些文件是这样写的”（路径 → 内容）。找不到的引入记在 missing 里。
    */
   const shotPageLoads = (use: TableUse, extra: Record<string, string> = {}): { reached: string[]; missing: string[] } => {
     const has = (path: string): boolean => path in extra || fileExists(path);
+    const routeEntry = use.route ? routeEntryOf(use.style) : null;
     const fileOf = (file: string, spec: string): string | null => {
       if (!spec.startsWith('.')) return null;
       const stem = resolved(file, spec.replace(/\?.*$/, '')) ?? '';
       return [`${stem}.ts`, `${stem}.tsx`, `${stem}/index.ts`, ...(/\.[a-z]+$/.test(stem) ? [stem] : [])].find(has) ?? `?${stem}`;
     };
-    const taken = (path: string): boolean => {
+    const taken = (path: string, from: string): boolean => {
       const part = programPart(path);
       if (part.part === 'family') return use.families.includes(part.family);
       if (part.part === 'route') return use.route;
-      if (part.part === 'style') return part.style === use.style;
+      if (part.part === 'style') {
+        // 样式的登记表里用到时才取的：只取这座沙盘的那一种；全程沙盘只取那一半的入口。登记表里找不到那一行的（编出来的样式），照旧整个都跟
+        if (from === 'src/stage/styles.ts') return part.style === use.style && (routeEntry === null || path === routeEntry);
+        // 别的文件里用到时才取的样式文件：不是照沙盘挑的，谁的画面都会装进来，都跟
+        return true;
+      }
       return true;
     };
     const seen = new Set<string>();
@@ -719,7 +786,7 @@ describe('磁盘上的文件各归哪一类：样式、零件、全程沙盘才�
         const next = fileOf(file, spec);
         if (next === null) return;
         if (next.startsWith('?')) missing.push(`${file} 引的 ${spec}`);
-        else if (!dynamic || taken(next)) todo.push(next);
+        else if (!dynamic || taken(next, file)) todo.push(next);
       };
       for (const spec of staticImports(source)) follow(spec, false);
       for (const spec of dynamicImports(source)) follow(spec, true);
@@ -741,8 +808,18 @@ describe('磁盘上的文件各归哪一类：样式、零件、全程沙盘才�
       // 找得到沙盘程序、这座沙盘的样式、它用到的那几家零件；全程沙盘才用的那一块只有全程沙盘装
       expect(reached, key).toEqual(expect.arrayContaining(['src/stage/three/view.ts', 'src/stage/three/engine.ts', 'src/domain/scene.ts', ...use.families.map((family) => `${FAMILY_FOLDER}${family}.ts`)]));
       expect(styleFilesIn(reached, use.style).length, key).toBeGreaterThan(0);
-      expect(reached.filter((path) => programPart(path).part === 'family').length, key).toBe(use.families.length);
+      // 装进来的零件文件都是这座沙盘用到的那几家的（一家可以是一个入口文件加一个以它的名字命名的文件夹），每一家的入口文件都装进来了
+      for (const path of reached) {
+        const part = programPart(path);
+        if (part.part === 'family') expect(use.families, `${key}：装进来的 ${path}`).toContain(part.family);
+      }
+      for (const family of use.families) expect(reached, `${key}：${family} 这一家的入口文件`).toContain(`${FAMILY_FOLDER}${family}.ts`);
       expect(ROUTE_LEVEL_FILES.filter((path) => reached.includes(path)), key).toEqual(use.route ? [...ROUTE_LEVEL_FILES] : []);
+      // 全程沙盘只取样式的一半：装进来的样式文件正好是单子上（STYLE_ROUTE_FILES）它那一行的那几个——
+      // 那一半引了单子外面的样式文件，下面“不在记号里的文件”那一条不通过；单子上写了一个装不进来的文件，这一条不通过。
+      // 站点沙盘取整套：它的样式的文件夹里的每一个文件都装进来了，也都在它的记号里
+      if (use.route) expect(styleFilesIn(reached, use.style), key).toEqual([...STYLE_ROUTE_FILES[use.style]].sort());
+      else expect(styleFilesIn(reached, use.style), key).toEqual(styleFilesIn(under(STYLE_FOLDER), use.style).sort());
       expect(
         outside(use),
         `${key}：拍照的那一页装进来、却不在这座沙盘的记号里的文件，要正好是单子上的那几个。多出来的那个：改它会改画面，就把它放进记号算的文件夹（或者在 tests/support/programKey.ts 里点名）；` +
@@ -774,6 +851,32 @@ describe('磁盘上的文件各归哪一类：样式、零件、全程沙盘才�
     expect(outside(stop, elsewhere)).toContain('src/stage/helpers/tint.ts');
     // 引了一个不存在的文件：说出来，不当没看见
     expect(shotPageLoads(stop, { 'src/stage/three/mist.ts': `import '../nowhere';\n${text('src/stage/three/mist.ts')}` }).missing).toEqual(['src/stage/three/mist.ts 引的 ../nowhere']);
+
+    // 全程沙盘只取样式的一半（在登记表里的每一种样式上，各编一座全程沙盘）：
+    expect(text('src/stage/three/style/index.ts')).toContain("if (level === 'route') return (await entry.loadRoute()).style;");
+    expect(text('src/stage/three/view.ts')).toContain("loadStyle(this.scene.style, this.scene.level === 'route' ? 'route' : 'stop')");
+    for (const row of STYLES) {
+      const id = row.id;
+      const route: TableUse = { style: id, families: [], route: true };
+      const entry = `${STYLE_FOLDER}${id}/${id}-route.ts`;
+      expect(routeEntryOf(id), id).toBe(entry);
+      // 现在：装进来的样式文件就是单子上的两个，站点沙盘才用的那一半一个也没有装进来
+      expect(styleFilesIn(shotPageLoads(route).reached, id), id).toEqual([...STYLE_ROUTE_FILES[id]].sort());
+      expect(outside(route), id).toEqual(allowed(route));
+      // 那一半直接引了站点沙盘才用的文件（模型跟着远近怎么变的那张表）：找得出来，说它不在这座全程沙盘的记号里
+      const direct = outside(route, { [entry]: `import './figure';\n${text(entry)}` });
+      expect(direct, id).toContain(`${STYLE_FOLDER}${id}/figure.ts`);
+      // 隔着一个文件引的（那一半引的装裱和座子去引整套的入口）也找得出来：整套的入口和它引的那张表都在里面
+      const stand = `${STYLE_FOLDER}${id}/stand.ts`;
+      const indirect = outside(route, { [stand]: `import './${id}';\n${text(stand)}` });
+      expect(indirect, id).toEqual(expect.arrayContaining([`${STYLE_FOLDER}${id}/${id}.ts`, `${STYLE_FOLDER}${id}/figure.ts`]));
+      // 那一半引了自己文件夹里一个新文件，单子上没有它：也找得出来（该把它写进单子）
+      const fresh = outside(route, { [`${STYLE_FOLDER}${id}/lines.ts`]: 'export const LINES = 1;\n', [entry]: `import './lines';\n${text(entry)}` });
+      expect(fresh, id).toContain(`${STYLE_FOLDER}${id}/lines.ts`);
+      // 同样的三样写在站点沙盘上都不算错：站点沙盘的记号里是整个文件夹
+      const whole: TableUse = { style: id, families: [], route: false };
+      expect(outside(whole, { [entry]: `import './figure';\n${text(entry)}` }), id).toEqual(allowed(whole));
+    }
   });
 });
 
@@ -804,7 +907,15 @@ describe('content/ 里每一座沙盘：它的记号里算的文件，和读内�
     // 它的样式的文件：照磁盘上的文件和算记号的那条规矩问（表里点了名的，和以样式的名字命名的子文件夹里的），至少有一个，都在它的记号里
     const styleFiles = styleFilesIn(Object.keys(all), scene.style);
     expect(styleFiles.length, `磁盘上没有找到“${scene.style}”这种样式自己的文件`).toBeGreaterThan(0);
-    for (const path of styleFiles) expect(mine[path], path).toBeDefined();
+    // 站点沙盘：这种样式的文件一个不少都在它的记号里。全程沙盘只取这种样式的一半：在它的记号里的正好是单子上（STYLE_ROUTE_FILES）那一行的几个，
+    // 别的（站点沙盘才用的那一半）一个也不在——至少有整套的入口那一个不在
+    if (use.route) {
+      expect(styleFilesIn(Object.keys(mine), scene.style)).toEqual([...STYLE_ROUTE_FILES[scene.style]].sort());
+      expect(styleFiles).toContain(`${STYLE_FOLDER}${scene.style}/${scene.style}.ts`);
+      expect(`${STYLE_FOLDER}${scene.style}/${scene.style}.ts` in mine).toBe(false);
+    } else {
+      for (const path of styleFiles) expect(mine[path], path).toBeDefined();
+    }
     for (const path of ROUTE_LEVEL_FILES) expect(path in mine, path).toBe(use.route);
     for (const path of LEFT_OUT_FILES) expect(path in mine, path).toBe(false);
     for (const path of ['src/stage/three/view.ts', 'src/stage/scale.ts', 'src/domain/scene.ts', 'stage-dev.html', 'tests/tools/make-stills.spec.ts', 'tests/support/stillsTool.ts', 'playwright.stills.config.ts']) expect(mine[path], path).toBeDefined();

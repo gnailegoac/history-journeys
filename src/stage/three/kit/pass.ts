@@ -7,7 +7,8 @@ import type { SceneThing, When } from '../../../domain/scene';
 import { stripPoint } from '../../../domain/sceneStripPoint';
 import type { Vec2, Vec3 } from '../../ground/types';
 import type { FigureClass, KitContext } from '../internal';
-import { figureGroups } from './figure';
+import { standHeightM } from '../meshHeight';
+import { figureGroups, kindFigure } from './figure';
 import type { Batch } from './geo';
 import type { Instance } from './shapes';
 import { insideRing } from './site';
@@ -57,8 +58,11 @@ export interface Pass {
 /** 经纬度换成沙盘里的 [x, z]。 */
 export const local = (pass: Pass, p: LngLat): Vec2 => pass.ctx.coords.toLocal(p);
 
-/** 沙盘里这一点的地面有多高（沙盘里的高度，已经乘了山高夸大的倍数）。 */
-export const groundY = (pass: Pass, x: number, z: number): number => pass.ctx.coords.y(pass.ctx.samplers.height(x, z));
+/**
+ * 沙盘里这一点的地面有多高（沙盘里的高度，已经乘了山高夸大的倍数）。
+ * 样式写了 onPlate 的沙盘上是画出来的地形板的上表面（../meshHeight.ts 的 standHeightM），别的沙盘上是高程。
+ */
+export const groundY = (pass: Pass, x: number, z: number): number => pass.ctx.coords.y(standHeightM(pass.ctx.samplers, pass.ctx.coords, pass.ctx.style.onPlate, x, z));
 
 /**
  * 正面朝哪边换成绕竖轴转多少。facing：0 朝北，顺时针，度；不写是朝南。
@@ -70,7 +74,8 @@ export const facingRy = (facing: number | undefined): number => (facing === unde
 
 /**
  * 立在地上的单座的屋、亭、一组院落的脚在哪（沙盘里的 x、y、z）：模型绕着这一点放大，挨着它的东西从这一点摊开。
- * 屋比地面低 1，亭和坟低 2（埋进土里一点，不悬空）；院落在城里是城里的地面，在城外是院子正中的地面低 1。别的摆件是 null。
+ * 屋比地面低 1，亭和坟低 2（埋进土里一点，不悬空）；院落在城里是城里的地面，在城外是院子正中的地面低 1。
+ * 样式里给它写了一块的（style.kinds，沙盘程序自己不造的那些种）：比地面低样式写的 sink，不写是 1。别的摆件是 null。
  */
 export function footOf(pass: Pass, thing: SceneThing): Vec3 | null {
   if (!thing.at) return null;
@@ -81,7 +86,8 @@ export function footOf(pass: Pass, thing: SceneThing): Vec3 | null {
     const city = [...pass.survey.walls.values()].find((w) => insideRing(w.ring, x, z));
     return [x, city ? city.groundY : groundY(pass, x, z) - 1, z];
   }
-  return null;
+  const own = kindFigure(thing, pass.ctx.style);
+  return own?.plot ? [x, groundY(pass, x, z) - (own.sink ?? 1), z] : null;
 }
 
 /** 这一点水漫不漫得到：闭合的城墙里面、场景里写了水漫不进去的地方（ground.dry）漫不到，别处都可能。 */

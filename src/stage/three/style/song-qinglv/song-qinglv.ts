@@ -150,8 +150,9 @@ function light(sky: SceneSky, moon?: SceneMoon): LightSpec {
  * 摆在别的东西上面的（城门在城墙上，楼在城门上），这里写的是比底下那样东西的顶再高出多少。
  * 模型跟着远近放大时，镜头那一边把每一环各乘上它那一类的倍数（../../rig.ts 的 liftOf）。
  * 城墙的 62、城门的 8 是样张的数；单座的屋是对着图片定的；别的是照样张里的模型估的。
+ * 这十五种是这种样式的沙盘上摆得了的全部（一种不能少，tests/stage/styles.test.ts 查）；别的样式自己的房屋不在这里。
  */
-const STRIP_LIFT: Record<ThingKind, number> = {
+const STRIP_LIFT: Partial<Record<ThingKind, number>> = {
   wall: 62,
   gate: 8,
   tower: 76,
@@ -191,6 +192,8 @@ export const style: StageStyle = {
   palette: PALETTE,
   ground: {
     colours: GROUND_COLOURS,
+    // 画笔的痕迹照样张：皴照画，四边的空绢最多盖到六成二
+    marks: { strokes: 1, edge: 0.62 },
     bands: { foot: [2.4, 8], green: [7, 22], blue: [40, 84], deepBlue: [88, 125] },
   },
   figure: SONG_QINGLV_FIGURE,

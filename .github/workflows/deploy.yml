@@ -38,10 +38,21 @@ jobs:
   # 浏览器端到端测试（Playwright，Chromium）。
   # 里面有一项用真的沙盘（tests/e2e/real-table.spec.ts）：这里的浏览器要是没有 WebGL2，它算失败，不算跳过，
   # 不然一座一次也没摆出来过的沙盘就发出去了。
+  # 分成三份并排着跑，一份一段：整套在这里的机器上一段跑下来要三十多分钟，离四十分钟的时限不远，真的沙盘的测试还要添。
+  # 哪一份跑哪几个文件只写在 tests/support/e2eParts.ts：playwright.config.ts 照环境变量 E2E_PART 取这一份；
+  # 新添的测试文件不用登记，自己落在第 3 份里。下面矩阵里写的要正好是那个文件里的三份（npm run check 里有一条单元测试守着）。
+  # fail-fast 关着：一份不过，另外两份照样跑完，一回看全哪几条不过。四十分钟的时限现在是每一份各有四十分钟。
+  # 后面的 build 等的是 e2e：三份都过了才算过。
   e2e:
-    name: 浏览器端到端测试
+    name: 浏览器端到端测试（第 ${{ matrix.part }} 份，共 3 份）
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      E2E_PART: ${{ matrix.part }}
     steps:
       - name: 取出代码
         uses: actions/checkout@v6
@@ -60,12 +71,12 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: 端到端测试
         run: npm run test:e2e
-      # 测试失败时留下每个失败用例的记录，方便查原因。
+      # 测试失败时留下每个失败用例的记录，方便查原因。三份各留各的，名字里带着是第几份（同一回流程里名字不许重）。
       - name: 保留失败用例的记录
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-results
+          name: e2e-test-results-${{ matrix.part }}
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore

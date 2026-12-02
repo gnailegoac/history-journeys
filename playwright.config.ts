@@ -2,6 +2,7 @@
 // 开发时可以设环境变量 E2E_BASE_URL 指向自己已经起好的服务，这时不再另起服务。
 
 import { defineConfig } from '@playwright/test';
+import { e2ePartChoice } from './tests/support/e2eParts';
 
 // 这个项目没有装 Node 的类型声明，这里只取要用的那一点。
 const proc = (globalThis as { process?: { env: Record<string, string | undefined>; platform?: string } }).process;
@@ -13,9 +14,13 @@ const webglArgs =
   proc?.platform === 'win32' && env.E2E_WEBGL !== 'swiftshader'
     ? ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist']
     : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+// 发布流程里这一套分成三份并排着跑：环境变量 E2E_PART 写 1、2、3 的时候只跑那一份（哪一份有哪几个文件，只写在
+// tests/support/e2eParts.ts）。没有这个变量就是全部，同没有分份的时候一样。写了别的，这里就抛错：不悄悄地少跑。
+const partChoice = e2ePartChoice(env.E2E_PART);
 
 export default defineConfig({
   testDir: 'tests/e2e',
+  ...partChoice,
   outputDir: 'test-results',
   // 开发机和发布流程的机器都没有显卡，WebGL 很慢，一次只开一个浏览器。
   workers: 1,

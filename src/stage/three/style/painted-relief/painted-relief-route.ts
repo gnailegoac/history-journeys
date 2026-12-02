@@ -3,7 +3,7 @@
 // 样子是一座上了色的地形模型摆在一只素胡桃木匣里：平着的纸签，胭脂红的圆点，细细的墨线。
 // 数是定稿的样张的（它的 palette.js、routetable.js、table.js）；样张里按它自己的单位写的长度，换算成了这座沙盘里的米（见 ./stand.ts 开头）。
 // 给地面上色用的数不在这里：沙盘程序不读它们，在做图的工具里（tests/tools/route/paintRelief.ts）。
-// 这种样式现在只有这一半：站点沙盘才用的那一半（地面的颜色和分带、小模型、题签抬多高、夜里的一套灯）还没有做。
+// 站点沙盘才用的那一半（地面的颜色和分带、小模型的颜色、题签抬多高）在 ./painted-relief.ts；这种样式没有夜里的一套灯。
 
 import type { Vec2 } from '../../../ground/types';
 import type { LightSpec, PiecePart, PieceRing, RoadLineNow, RoadPattern, RouteLineStyle, RouteStyle, TableStyle } from '../../internal';

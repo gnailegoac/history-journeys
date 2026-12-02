@@ -69,7 +69,7 @@ import {
 import type { FoundTexture } from './support/budgets';
 import { fakeDocument } from './support/fakeRenderer';
 import { buildRouteModels } from '../../src/stage/three/routeKit';
-import { realRouteScene, realScene, realSceneKeys } from './support/realScenes';
+import { bareTable, realRouteScene, realScene, realSceneKeys } from './support/realScenes';
 import type { RealScene } from './support/realScenes';
 
 const TIERS: readonly StageTier[] = ['full', 'reduced'];
@@ -416,8 +416,13 @@ describe.each(realSceneKeys())('%s 的预算', (key) => {
     const places = found.map((texture) => texture.where);
     expect(places.some((where) => where.startsWith('水面：') && where.includes('编译前塞进去的 uniform'))).toBe(true);
     expect(places.filter((where) => where.startsWith('云气') && where.includes(' 的 uniform ')).length).toBe((FULL_QUALITY.mistLayers + REDUCED_QUALITY.mistLayers) * 2);
-    expect(places.filter((where) => where.startsWith('小模型（完整）')).length).toBeGreaterThanOrEqual(1);
-    expect(places.filter((where) => where.startsWith('小模型（减配）')).length).toBeGreaterThanOrEqual(1);
+    // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）没有小模型，也就没有小模型的贴图；别的沙盘两档各至少一张
+    if (bareTable(key)) {
+      expect(places.filter((where) => where.startsWith('小模型')).length).toBe(0);
+    } else {
+      expect(places.filter((where) => where.startsWith('小模型（完整）')).length).toBeGreaterThanOrEqual(1);
+      expect(places.filter((where) => where.startsWith('小模型（减配）')).length).toBeGreaterThanOrEqual(1);
+    }
     expect(places.filter((where) => where.startsWith('座子：')).length).toBeGreaterThanOrEqual(3);
   });
 });

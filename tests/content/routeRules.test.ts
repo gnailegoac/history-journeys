@@ -11,7 +11,7 @@ import { routeCoords } from '../../src/domain/sceneGeoRoute';
 import { sectionInfo } from '../../src/domain/sceneText';
 import type { Figure, LngLat } from '../../src/domain/types';
 import { STYLES } from '../../src/stage/styles';
-import { MADE_FILES_PENDING, includePendingFrom, isPending, tablesToMake } from '../support/pendingTables';
+import { MADE_FILES_PENDING, PUBLISHING_REF, includePendingFrom, isPending, mayPublish, tablesToMake } from '../support/pendingTables';
 import { fileSize, readBytes } from '../support/readBytes';
 import { toContentFiles, toFileKeys, toFileSizes, toPictureSizes } from './files';
 import {
@@ -172,6 +172,16 @@ describe('两份样本', () => {
     expect(madeButStillPending(['su-shi/route']), 'content/ 里苏轼的全程沙盘那两样都在：这一条才查得到东西').toEqual(['su-shi/route']);
     expect(madeButStillPending(['su-shi/no-such-table'])).toEqual([]);
     expect(madeButStillPending(MADE_FILES_PENDING), '这几座沙盘先画好的地面和定格图都已经在 content/ 里了，把它们从 tests/support/pendingTables.ts 的表里拿掉').toEqual([]);
+  });
+
+  it('在发布用的那一支上，表得是空的：还没做完的沙盘发布不出去', () => {
+    // 发布流程给每一步一个环境变量 GITHUB_REF，写着这一回是哪一支；自己的机器上没有这个变量，试跑的支上写的是别的名字：都不拦。
+    // 流程里构建、发布的两段等这一道检查过了才跑：这一条不过，网站还是原来的那一份。
+    const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+    expect(
+      mayPublish(env.GITHUB_REF),
+      `这是发布用的那一支（${PUBLISHING_REF}），“还没做出来”的表里却还有：${MADE_FILES_PENDING.join('、')}。把这几座沙盘先画好的地面和定格图两样做完、名字从 tests/support/pendingTables.ts 的表里拿掉再发布；还做不完的话，这一份提交不要放到发布用的那一支上`,
+    ).toBe(true);
   });
 
   it('出错的样本里，规则 10 到 15 和规则 20 在全程沙盘上都查出了问题；每一处都说得出是哪条规则、哪个字段', () => {
@@ -852,6 +862,23 @@ describe('这两样还没做出来的沙盘（tests/support/pendingTables.ts）'
     expect(includePendingFrom({ INCLUDE_PENDING: '0' })).toBe(false);
     expect(includePendingFrom({ INCLUDE_PENDING: 'true' })).toBe(false);
     expect(includePendingFrom({})).toBe(false);
+  });
+
+  it('能不能发布：发布用的那一支上表里还有名字就不能；别的支、表是空的、不知道是哪一支的时候都能', () => {
+    expect(PUBLISHING_REF).toBe('refs/heads/main');
+    // 发布用的那一支，表里有名字：不能
+    expect(mayPublish(PUBLISHING_REF, ['goethe/weimar-1'])).toBe(false);
+    expect(mayPublish('refs/heads/main', ['su-shi/route', 'goethe/weimar-1'])).toBe(false);
+    // 别的支（试跑用的）：能
+    expect(mayPublish('refs/heads/ci/trial', ['goethe/weimar-1'])).toBe(true);
+    expect(mayPublish('refs/heads/main-2', ['goethe/weimar-1'])).toBe(true);
+    // 发布用的那一支，表是空的：能
+    expect(mayPublish(PUBLISHING_REF, [])).toBe(true);
+    // 没有支的名字（不在发布流程里跑）：能
+    expect(mayPublish(undefined, ['goethe/weimar-1'])).toBe(true);
+    expect(mayPublish(undefined, [])).toBe(true);
+    // 不写第二个参数用的是那张表
+    expect(mayPublish(PUBLISHING_REF)).toBe(MADE_FILES_PENDING.length === 0);
   });
 });
 

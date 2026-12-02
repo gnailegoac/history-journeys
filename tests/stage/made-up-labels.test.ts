@@ -122,7 +122,7 @@ describe('题签是哪一种，从样式那一行来', () => {
     expect(labelKind(MADE_UP_STYLE_ID)).toBe('strip');
     expect(labelKind('没有这种样式', MADE_UP_STYLES)).toBe('strip');
     expect(labelKind(undefined, MADE_UP_STYLES)).toBe('strip');
-    // content/ 里的每一座沙盘：它的样式那一行说的那一种——苏轼的四座是竖着的纸条，歌德的全程沙盘是平着的纸条。
+    // content/ 里的每一座沙盘：它的样式那一行说的那一种——苏轼的四座是竖着的纸条，歌德的两座（全程沙盘和魏玛）是平着的纸条。
     // 只读场景文件里写的样式，不造地面（造一座要一秒多）
     const keys = [...realSceneKeys(), ...realSceneKeys('route')];
     expect(keys.length).toBeGreaterThanOrEqual(4);
@@ -134,7 +134,7 @@ describe('题签是哪一种，从样式那一行来', () => {
       expect(labelKind(written.style), key).toBe(STYLES.find((row) => row.id === written.style)?.labels ?? 'strip');
       kinds[key] = labelKind(written.style);
     }
-    expect(kinds).toEqual({ 'su-shi/huangzhou': 'strip', 'su-shi/meishan': 'strip', 'su-shi/xuzhou': 'strip', 'su-shi/route': 'strip', 'goethe/route': 'slip' });
+    expect(kinds).toEqual({ 'su-shi/huangzhou': 'strip', 'su-shi/meishan': 'strip', 'su-shi/xuzhou': 'strip', 'su-shi/route': 'strip', 'goethe/route': 'slip', 'goethe/weimar-1': 'slip' });
   });
 
   it('认的是那一行上写的，不是样式的名字：同一个名字的一行，写了就是 slip，不写就是 strip', () => {

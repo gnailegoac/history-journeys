@@ -34,9 +34,10 @@ import { STYLES, labelKind } from '../../src/stage/styles';
 import { DRAW_CALLS_MAX } from '../stage/support/budgets';
 import { ROUTE_PANES, ROUTE_UPRIGHT_PANES, STANDARD_PANES, engineSize } from '../stage/support/standardPanes';
 import type { StandardPane } from '../stage/support/standardPanes';
+import { MADE_FILES_PENDING } from '../support/pendingTables';
 import { namesIn, readBytes } from '../support/readBytes';
 import { FONT_RECORD, fontFileOf, plainName } from './fontHelpers';
-import { expectRealTable, firstOpenFigureOnDisk, fontsReady, foldBodiesReady, realUrl, routeOnDisk, stagePane, stageReadout, stopsWithScenes } from './helpers';
+import { expectRealTable, firstOpenFigureOnDisk, fontsReady, foldBodiesReady, realUrl, routeOnDisk, sceneOnDisk, stagePane, stageReadout, stopsWithScenes } from './helpers';
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 
@@ -54,6 +55,8 @@ const card = cards.find((one) => one.id === FIGURE);
 /** 首页上头一位可以点进去的人物（沙盘栏里摆的是他的全程沙盘）；另一位人物的页面拿他来看。 */
 const FIRST_OPEN = firstOpenFigureOnDisk();
 const OTHER = cards.find((one) => one.available && one.id !== FIGURE)?.id ?? null;
+/** 他的八站里有自己的沙盘的（魏玛（上）；那一座还在做，在 tests/support/pendingTables.ts 的表里）。 */
+const HIS_TABLES = ['weimar-1'];
 
 const WHOLE = route.sections[0].heading;
 /** 一站的页面上全程沙盘看的那一节。 */
@@ -283,7 +286,10 @@ async function expectSlipsWithHim(page: Page, wanted: { id: string; text: string
 
 test.describe('歌德的全程沙盘', () => {
   // 2026-12-01 以前这一条的名字里写的是“没有行迹”，查的是文件夹里没有 itinerary.json；他的行迹那一天进了仓库，别的几句照旧
-  test('内容里的样子：他有全程沙盘，有行迹（手写的一份和工具做的一份，公历纪日，最前面一段是住在法兰克福），八站都还没写、都没有自己的沙盘；他的样式只有全程沙盘用的那一半，题签是平着的纸条；清单里十八张定格图；场景里写着他的小像的那三句', () => {
+  // 2026-12-02 以前这一条的名字里写的是“八站都还没写、都没有自己的沙盘；他的样式只有全程沙盘用的那一半”，查的是八站的 table 都不是 true、
+  // 他名下一个场景文件也没有、他的样式那一行没有 load。魏玛（上）的沙盘那一天进了仓库（先只有地面，还在做）：八站还是都没写；
+  // 有自己的沙盘的正好是魏玛（上）一站，它在“还没做出来”的表里（表里的沙盘不发布）；他的样式两半都有了。别的几句照旧
+  test('内容里的样子：他有全程沙盘，有行迹（手写的一份和工具做的一份，公历纪日，最前面一段是住在法兰克福），八站都还没写，有自己的沙盘的只有魏玛（上）一站、那一座还在做；他的样式两半都有，题签是平着的纸条；清单里十八张定格图；场景里写着他的小像的那三句', () => {
     const files = namesIn(`content/figures/${FIGURE}`);
     expect(files).toContain('itinerary.json');
     expect(files).toContain('itinerary.bar.json');
@@ -295,11 +301,17 @@ test.describe('歌德的全程沙盘', () => {
     expect(route.piece?.name).toBe(`${figure.name}的小像`);
     expect(figure.stops.map((stop) => stop.id)).toEqual(route.sections.slice(1).map((section) => section.stop));
     expect(figure.stops).toHaveLength(8);
-    expect(figure.stops.every((stop) => stop.status === 'outline' && stop.table !== true)).toBe(true);
-    expect(stopsWithScenes().filter((one) => one.figureId === FIGURE)).toEqual([]);
+    expect(figure.stops.every((stop) => stop.status === 'outline')).toBe(true);
+    expect(figure.stops.filter((stop) => stop.table === true).map((stop) => stop.id)).toEqual(HIS_TABLES);
+    expect(stopsWithScenes().filter((one) => one.figureId === FIGURE).map((one) => [one.stopId, one.written])).toEqual(HIS_TABLES.map((stopId) => [stopId, false]));
+    // 这一座还在做：在“还没做出来”的表里，定格图还没有拍
+    for (const stopId of HIS_TABLES) {
+      expect(MADE_FILES_PENDING).toContain(`${FIGURE}/${stopId}`);
+      expect(namesIn(`content/figures/${FIGURE}/stills`)).not.toContain(`${stopId}.json`);
+    }
     expect(route.sections).toHaveLength(9);
     expect(labelKind(HIS_STYLE)).toBe('slip');
-    expect(STYLES.find((row) => row.id === HIS_STYLE)?.load).toBeUndefined();
+    expect(typeof STYLES.find((row) => row.id === HIS_STYLE)?.load).toBe('function');
     expect(stills.stills).toHaveLength(18);
     // 首页上有他的一张卡片，写着各站都还没写
     expect(card, 'content/figures/index.json 里要有他的卡片').toBeDefined();
@@ -403,7 +415,12 @@ test.describe('歌德的全程沙盘', () => {
 
   // 2026-12-01 以前这一条的名字是“…纸条一条不少、不出留出来的那一块、引线不超过 48 像素，古名今名两种；…”：九节都这样查，都没有时间轴。
   // 他有了行迹：人物页的那一节带着时间轴、小像站在法兰克福，那一节的纸条照让开他以后的样子查；八站的页面照旧
-  test('九节，真的沙盘程序（完整的一档），还是同一块画布：每一节画几批在预算里；八站的页面上没有时间轴、没有小像，纸条一条不少、不出留出来的那一块、引线不超过 48 像素，古名今名两种；人物页的那一节带着时间轴、小像站在法兰克福，有点的题签一条不少、引线不超过 70 像素、不压着他占的那一块，什么题签也不压着他本人；这一节讲的那一站圆点外面有一圈；八站的页面上是第二种说法，按钮下面没有那一行话，“回到这一段”，底下那一条两头的站对；魏玛的两个圆点各到各的一站', async ({ page }) => {
+  // 2026-12-02 以前这一条的名字开头是“九节，真的沙盘程序（完整的一档），还是同一块画布”，八站的页面一站一站走，每一站看的都是全程沙盘上
+  // 它自己的那一节，末了“魏玛的两个圆点各到各的一站”。魏玛（上）有了自己的沙盘（还在做）：它的页面上摆的是它自己的沙盘的头一处，
+  // 全程沙盘上讲它的那一节，它自己的页面上不摆了（人物页上时间轴停在这一站的那几年的时候，看的还是这一节：src/timebar/barState.ts 的 sectionAt；
+  // 这一条不走那里，tests/e2e/goethe-bar.spec.ts 走）。全程和没有自己的沙盘的七站照原来的每一样查（一样没有少）；魏玛（上）的页面另查：摆的是站点沙盘的
+  // 头一处、没有时间轴、没有小像、那一句话和中间的按钮是有自己的沙盘的站的；“同一块画布”说的是全程沙盘的各节之间（去过它自己的沙盘再回来，画布是新的）
+  test('全程和没有自己的沙盘的七站一共八节，真的沙盘程序（完整的一档），全程沙盘的各节之间还是同一块画布：每一节画几批在预算里；这七站的页面上没有时间轴、没有小像，纸条一条不少、不出留出来的那一块、引线不超过 48 像素，古名今名两种；人物页的那一节带着时间轴、小像站在法兰克福，有点的题签一条不少、引线不超过 70 像素、不压着他占的那一块，什么题签也不压着他本人；这一节讲的那一站圆点外面有一圈；这七站的页面上是第二种说法，按钮下面没有那一行话，“回到这一段”，八站底下那一条两头的站都对；有自己的沙盘的魏玛（上）的页面上摆的是它自己的沙盘的头一处，没有时间轴、没有小像，“回到这一处”；魏玛的两个圆点各到各的一站（到魏玛（上）是它自己的沙盘）', async ({ page }) => {
     test.setTimeout(600_000);
     await page.setViewportSize(STANDARD_PANES[0].window);
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -454,50 +471,94 @@ test.describe('歌德的全程沙盘', () => {
       twice!.stops!.map((stopId) => [stopId, numbers[figure.stops.findIndex((stop) => stop.id === stopId)], `#/${FIGURE}/${stopId}`]),
     );
 
-    // 八站的页面：照先后走一遍，每一站看的是它自己的那一节
+    // 八站的页面：照先后走一遍。没有自己的沙盘的七站，每一站看的是全程沙盘上它自己的那一节；
+    // 有自己的沙盘的一站（魏玛（上），那一座还在做）摆的是它自己的沙盘的头一处——全程沙盘上讲它的那一节，它自己的页面上不摆了
+    // （人物页上时间轴停在这一站的那几年的时候看的还是这一节，这一条不走那里）。
+    // 它自己的沙盘是另造的一块画布；从它回到全程沙盘，画布又是新的：回来以后重新做记号，往后几站还查“同一块画布”
+    let marked = true;
     for (const [i, stop] of figure.stops.entries()) {
       const heading = viewOf(stop.id);
       await go(page, `#/${FIGURE}/${stop.id}`);
       await expect(page.locator('.stop-page')).toHaveAttribute('data-stop-id', stop.id);
-      await checkView(heading, false);
-      // 第二种说法；按钮下面没有那一行话；中间的按钮
-      await expect(page.locator('.not-written'), stop.id).toHaveText('这一站的正文还没写。沙盘上是这一站的路。');
-      await expect(page.locator('.stage-notice'), `${stop.id}：按钮下面没有那一行话`).toHaveCount(0);
-      await expect(pane.locator('.stage-reset'), stop.id).toHaveText('回到这一段');
-      // 这一节讲的那一站：它的圆点外面有一圈；别的站没有
-      const here = await pane.locator('.stage-host .strip-disc').evaluateAll((list) => list.map((disc) => `${disc.getAttribute('data-stop-id')} ${disc.getAttribute('data-here')}`));
-      expect(here.filter((one) => one.endsWith(' true')), `${stop.id}：有一圈的圆点`).toEqual([`${stop.id} true`]);
+      if (HIS_TABLES.includes(stop.id)) {
+        const own = sceneOnDisk(FIGURE, stop.id)!;
+        await expect(pane, stop.id).toHaveAttribute('data-stage-section', own.sections[0].heading, { timeout: SECTION_MS });
+        await expectRealTable(page, 'full', READY_MS);
+        await expect(pane, `${stop.id}：摆的是站点沙盘`).not.toHaveAttribute('data-stage-level', 'route');
+        await expectNoBar(page, stop.id);
+        // 有自己的沙盘、正文还没写的站的那一句；中间的按钮是“回到这一处”
+        await expect(page.locator('.not-written'), stop.id).toHaveText('这一站的正文还没写。按下面的一行，沙盘就换到那一处；各处的时间写在每一行里，不一定都在上面这几年里。');
+        await expect(pane.locator('.stage-reset'), stop.id).toHaveText('回到这一处');
+        expect((await stageReadout(page))!.piece ?? null, `${stop.id}：这一站的页面上没有小像`).toBeNull();
+        marked = false;
+      } else {
+        if (!marked) {
+          await expect(pane).toHaveAttribute('data-stage-section', heading, { timeout: SECTION_MS });
+          await expectRealTable(page, 'full', READY_MS);
+          await page.locator('.stage-host canvas').evaluate((el) => el.setAttribute('data-same-canvas', 'yes'));
+          marked = true;
+        }
+        await checkView(heading, false);
+        // 第二种说法；按钮下面没有那一行话；中间的按钮
+        await expect(page.locator('.not-written'), stop.id).toHaveText('这一站的正文还没写。沙盘上是这一站的路。');
+        await expect(page.locator('.stage-notice'), `${stop.id}：按钮下面没有那一行话`).toHaveCount(0);
+        await expect(pane.locator('.stage-reset'), stop.id).toHaveText('回到这一段');
+        // 这一节讲的那一站：它的圆点外面有一圈；别的站没有
+        const here = await pane.locator('.stage-host .strip-disc').evaluateAll((list) => list.map((disc) => `${disc.getAttribute('data-stop-id')} ${disc.getAttribute('data-here')}`));
+        expect(here.filter((one) => one.endsWith(' true')), `${stop.id}：有一圈的圆点`).toEqual([`${stop.id} true`]);
+      }
       // 底下那一条：上一站、下一站
       const ends = await page.locator('.guide-dock a[rel]').evaluateAll((links) => links.map((link) => `${link.getAttribute('rel')} ${link.getAttribute('href')}`));
       expect(ends, `${stop.id}：底下那一条`).toEqual([...(i > 0 ? [`prev #/${FIGURE}/${figure.stops[i - 1].id}`] : []), ...(i < figure.stops.length - 1 ? [`next #/${FIGURE}/${figure.stops[i + 1].id}`] : [])]);
     }
-    console.log(`歌德的全程沙盘九节（完整的一档，窗口 1440 × 900）：\n  ${batches.join('\n  ')}`);
+    // 走到的节数：全程一节，加上没有自己的沙盘的各站
+    expect(batches).toHaveLength(1 + figure.stops.length - HIS_TABLES.length);
+    console.log(`歌德的全程沙盘 ${batches.length} 节（完整的一档，窗口 1440 × 900；有自己的沙盘的 ${HIS_TABLES.join('、')} 那一节它自己的页面上不摆）：\n  ${batches.join('\n  ')}`);
 
-    // 魏玛的两个圆点：回到人物页，各按一下（像手指那样点在圆点的正中），各到各的一站，还是这一块画布
+    // 魏玛的两个圆点：回到人物页，各按一下（像手指那样点在圆点的正中），各到各的一站。
+    // 到没有自己的沙盘的那一站：还是这一块画布，看的是全程沙盘上它的那一节；到有自己的沙盘的那一站（魏玛（上））：镜头先潜下去，
+    // 换了地址以后摆的是它自己的沙盘的头一处（另一块画布）
     for (const stopId of twice!.stops!) {
       await go(page, `#/${FIGURE}`);
       await expect(page.locator('.stops a.stop-item').first()).toBeVisible();
       await expect(pane).toHaveAttribute('data-stage-section', WHOLE, { timeout: SECTION_MS });
+      await expectRealTable(page, 'full', READY_MS);
+      if (!marked) {
+        await page.locator('.stage-host canvas').evaluate((el) => el.setAttribute('data-same-canvas', 'yes'));
+        marked = true;
+      }
       await expectSlipsWithHim(page, slipsOf(WHOLE, 'ancient'), '回到人物页');
       const box = (await pane.locator(`.stage-host .strip-slip[data-strip-id="${twiceStrip}"] a.strip-disc[data-stop-id="${stopId}"]`).boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-      await expect(page).toHaveURL(new RegExp(`#/${FIGURE}/${stopId}$`));
+      await expect(page).toHaveURL(new RegExp(`#/${FIGURE}/${stopId}$`), { timeout: SECTION_MS });
       await expect(page.locator('.stop-page')).toHaveAttribute('data-stop-id', stopId);
-      await expect(pane).toHaveAttribute('data-stage-section', viewOf(stopId), { timeout: SECTION_MS });
-      await expect(page.locator('.stage-host canvas')).toHaveAttribute('data-same-canvas', 'yes');
+      if (HIS_TABLES.includes(stopId)) {
+        await expect(pane).toHaveAttribute('data-stage-section', sceneOnDisk(FIGURE, stopId)!.sections[0].heading, { timeout: SECTION_MS });
+        await expectRealTable(page, 'full', READY_MS);
+        marked = false;
+      } else {
+        await expect(pane).toHaveAttribute('data-stage-section', viewOf(stopId), { timeout: SECTION_MS });
+        await expect(page.locator('.stage-host canvas')).toHaveAttribute('data-same-canvas', 'yes');
+      }
     }
     expect(problems).toEqual([]);
   });
 
   // 2026-12-01 以前这一条的名字末尾是“没有时间轴，沙盘程序不取”：九节都没有时间轴。他有了行迹：人物页的那一节带着时间轴
   //（第二行多半句“；图片上没有他的小像”），八站的页面上没有；沙盘程序照旧不取
-  test('只放图片（?tier=still）：宽、窄两种栏上九节各一张图片，一共十八张，就是清单里的那十八张；纸条摆在图片上；“这里放的是沙盘的图片，不能转动。”；题记旁边的短句里有“地面没抹平”，“说明”里有地形怎么整理的那一句；人物页的那一节带着时间轴、说“图片上没有他的小像”，八站的页面上没有时间轴；沙盘程序不取', async ({ page }) => {
+  // 2026-12-02 以前这一条的名字里写的是“九节各一张图片，一共十八张，就是清单里的那十八张”，八站的页面每一站放的都是全程沙盘上它那一节的图片。
+  // 魏玛（上）有了自己的沙盘（还在做，定格图还没有拍）：只放图片的时候它的页面上栏里没有图片，全程沙盘上讲它的那一节的两张，这一条走到的页面上都不放
+  // （人物页上时间轴停在这一站的那几年的时候看的还是这一节；只放图片的时候那里放不放这两张，这一条没有走，也没有另查）。
+  // 全程和没有自己的沙盘的七站照原来的每一样查；放出来的十六张正好是清单里十八张去掉那两张；魏玛（上）的页面另查：没有图片，没有时间轴
+  test('只放图片（?tier=still）：宽、窄两种栏上全程和没有自己的沙盘的七站各一张图片，一共十六张，是清单里的十八张去掉讲魏玛（上）的那两张——魏玛（上）有自己的沙盘、还没有定格图，它的页面上栏里没有图片；纸条摆在图片上；“这里放的是沙盘的图片，不能转动。”；题记旁边的短句里有“地面没抹平”，“说明”里有地形怎么整理的那一句；人物页的那一节带着时间轴、说“图片上没有他的小像”，八站的页面上没有时间轴；沙盘程序不取', async ({ page }) => {
     test.setTimeout(300_000);
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const problems = watchProblems(page);
     const requests = watchRequests(page);
     const pane = stagePane(page);
     const shown: string[] = [];
+    /** 清单里有、页面上不放的：全程沙盘上讲“有自己的沙盘的那一站”的那一节的图片。 */
+    const notShown: string[] = [];
     const plain = (url: string): string => decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)).replace(/-[\w-]{8}(\.\w+)$/, '$1');
     for (const [shape, size] of [
       ['wide', STANDARD_PANES[0].window],
@@ -512,6 +573,18 @@ test.describe('歌德的全程沙盘', () => {
         if (n > 0) {
           await go(page, `#/${FIGURE}/${section.stop}`);
           await expect(page.locator('.stop-page')).toHaveAttribute('data-stop-id', section.stop!);
+        }
+        if (section.stop !== undefined && HIS_TABLES.includes(section.stop)) {
+          // 有自己的沙盘的一站（魏玛（上）；那一座还在做，定格图还没有拍）：栏里没有图片可放，写着的是它自己的沙盘的头一处；没有时间轴。
+          // 全程沙盘上讲这一站的那一节的图片，这一页不放
+          const own = sceneOnDisk(FIGURE, section.stop)!;
+          await expect(page.locator('.views .view-item').first(), where).toBeVisible({ timeout: SECTION_MS });
+          await expect(pane, where).toHaveAttribute('data-stage-picture', 'none');
+          await expect(page.locator('.stage-caption'), where).toHaveAttribute('data-section', own.sections[0].heading, { timeout: SECTION_MS });
+          await expect(page.locator('.stage-still-host img.still-picture.is-top'), where).toHaveCount(0);
+          await expectNoBar(page, where);
+          notShown.push(...stills.stills.filter((still) => still.section === section.heading && still.shape === shape).map((still) => still.file));
+          continue;
         }
         await expect(pane, where).toHaveAttribute('data-stage-state', 'slow', { timeout: SECTION_MS });
         await expect(pane, where).toHaveAttribute('data-stage-picture', 'still', { timeout: SECTION_MS });
@@ -542,10 +615,13 @@ test.describe('歌德的全程沙盘', () => {
       await expect(page.locator('.stage-note-panel .stage-note-lines')).toContainText(route.terrain.recipe.note!.trim());
       await pane.locator('.stage-note-close').click();
     }
-    // 十八张：正好是清单里的那十八个文件，每一张都是从网站自己取的
-    expect([...shown].sort()).toEqual(stills.stills.map((still) => still.file).sort());
+    // 放出来的：清单里的十八个文件，去掉讲有自己的沙盘的那一站的那一节的（宽、窄各一张）；每一张都是从网站自己取的，没放的那两张没有取
+    expect(notShown).toHaveLength(2 * HIS_TABLES.length);
+    const wantedFiles = stills.stills.map((still) => still.file).filter((file) => !notShown.includes(file)).sort();
+    expect(wantedFiles).toHaveLength(stills.stills.length - notShown.length);
+    expect([...shown].sort()).toEqual(wantedFiles);
     const fetched = requests.all().filter((url) => /\/route-\d-(wide|narrow)[^/]*\.jpg/.test(url));
-    expect([...new Set(fetched.map(plain))].sort()).toEqual(stills.stills.map((still) => still.file).sort());
+    expect([...new Set(fetched.map(plain))].sort()).toEqual(wantedFiles);
     // 只放图片：沙盘程序、样式都没有取；平着的纸条那一小块取了（图片上的纸条靠它）；时间轴的那一段取了（人物页上有那一条）；楷体的文件没有取
     expect(requests.of(chunk('engine'))).toEqual([]);
     expect(requests.of(HIS_HALF)).toEqual([]);

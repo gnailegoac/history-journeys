@@ -757,8 +757,8 @@ describe('核对原话的工具：原话在不在它的抄本里，head 是不�
       expect(scripts[name], name).toBeTruthy();
       expect(scripts[name], name).not.toMatch(/itinerary-copies|itinerary:copies|tests\/tools(?!\/)/u);
     }
-    // npm test 只点名跑三个工具的测试文件，没有把 tests/tools/ 整个文件夹交进去
-    expect(scripts.test.match(/tests\/tools\/[\w-]+\.test\.ts/gu)).toEqual(['tests/tools/bake-ground.test.ts', 'tests/tools/make-fonts.test.ts', 'tests/tools/route-tools.test.ts']);
+    // npm test 只点名跑四个工具的测试文件，没有把 tests/tools/ 整个文件夹交进去
+    expect(scripts.test.match(/tests\/tools\/[\w-]+\.test\.ts/gu)).toEqual(['tests/tools/bake-ground.test.ts', 'tests/tools/make-fonts.test.ts', 'tests/tools/route-tools.test.ts', 'tests/tools/town-terrain.test.ts']);
     // 发布的流程（.github/ 下面的 .yml）里只有 npm run check 和 npm run test:e2e，没有这个工具
     const pipeline = Object.values(import.meta.glob<string>('/.github/**/*.yml', { query: '?raw', import: 'default', eager: true }));
     expect(pipeline.length).toBeGreaterThan(0);

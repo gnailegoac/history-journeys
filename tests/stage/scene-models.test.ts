@@ -32,7 +32,7 @@ import { STAND_TRIANGLES } from '../../src/stage/three/style/song-qinglv/stand';
 import { terrainGrid } from '../../src/stage/three/terrainMesh';
 import { DRY_WATER_TRIANGLES, WATER_TRIANGLES } from '../../src/stage/three/water';
 import { TRIANGLES_MAX, TRIANGLES_WARN, sweepDistances } from './support/budgets';
-import { realScene, realSceneKeys } from './support/realScenes';
+import { bareTable, realScene, realSceneKeys } from './support/realScenes';
 import type { RealScene } from './support/realScenes';
 
 // 预算（最多多少个三角形、过了多少提醒一声）和 D 扫哪些数，都只在 tests/stage/support/budgets.ts 写一次。
@@ -118,7 +118,9 @@ describe.each(realSceneKeys())('%s 的小模型', (key) => {
       const levelM = R.scene.water.levels.values[section.water];
       for (const D of [1000, section.camera.distanceM, 60000]) {
         models.apply(section.heading, levelM, D);
-        expect(models.triangles(), `${section.heading} 一个模型也没有显出来`).toBeGreaterThan(0);
+        // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）：一个三角形也没有。别的沙盘每一节都有模型
+        if (bareTable(key)) expect(models.triangles(), `${section.heading}：一样东西也没有摆的沙盘上不该有模型`).toBe(0);
+        else expect(models.triangles(), `${section.heading} 一个模型也没有显出来`).toBeGreaterThan(0);
         expect(brokenMeshes(models.group), `${section.heading} 有坏掉的模型`).toEqual([]);
       }
     }
@@ -242,12 +244,27 @@ describe.each(realSceneKeys())('%s 的小模型', (key) => {
       for (const D of [1000, 5000, 10000, 20000]) {
         full.models.apply(section.heading, levelM, D);
         reduced.models.apply(section.heading, levelM, D);
-        expect(reduced.models.triangles(), `${section.heading}，D = ${D}`).toBeLessThan(full.models.triangles());
+        // 一样东西也没有摆的沙盘（见 support/realScenes.ts 的 bareTable）：两档都是一个三角形也没有，没有哪一档比哪一档少
+        if (bareTable(key)) expect([full.models.triangles(), reduced.models.triangles()], `${section.heading}，D = ${D}`).toEqual([0, 0]);
+        else expect(reduced.models.triangles(), `${section.heading}，D = ${D}`).toBeLessThan(full.models.triangles());
       }
       // 远到头：树留的都是次序在前面的三成多，两档留的是同一批；少的只是民居
       full.models.apply(section.heading, levelM, 120000);
       reduced.models.apply(section.heading, levelM, 120000);
       expect(reduced.models.triangles()).toBeLessThanOrEqual(full.models.triangles());
     }
+  });
+});
+
+describe('一样东西也没有摆的沙盘（还在做的，先只有地面）', () => {
+  it('只能是还在做的：在“还没做出来”的表里才算数，不在表里的停下来说；摆了东西的沙盘不是', () => {
+    const keys = realSceneKeys();
+    const bare = keys.filter((key) => bareTable(key));
+    // 现在是魏玛的那一座；它摆上房屋以后这张单子就空了
+    expect(bare).toEqual(['goethe/weimar-1']);
+    // 表是空的（发布出去的网站上就是这样）：一样东西也没有摆的沙盘过不去
+    for (const key of bare) expect(() => bareTable(key, [])).toThrow(/发布出去的沙盘上不能什么也没有/);
+    // 摆了东西的沙盘不看那张表
+    expect(bareTable('su-shi/xuzhou', [])).toBe(false);
   });
 });

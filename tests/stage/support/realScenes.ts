@@ -17,6 +17,7 @@ import type { KitFamily } from '../../../src/stage/three/kit/families';
 import type { Figure } from '../../../src/domain/types';
 import { kitFor } from './kitFamilies';
 import { blankEdgeFor } from './styles';
+import { MADE_FILES_PENDING, isPending } from '../../support/pendingTables';
 import { readBytes } from '../../support/readBytes';
 
 /** 一位人物的资料（content/figures/<人物>/figure.json），照磁盘上的文件：哪几站有自己的沙盘写在里面。 */
@@ -66,6 +67,18 @@ export function realSceneFile(key: string): { scene: StopScene; terrainPath: str
   if (!scene) throw new Error(`没有这座沙盘：${key}`);
   if (scene.level === 'route') throw new Error(`${key} 是全程沙盘：这里只取站点沙盘`);
   return { scene, terrainPath: `${dir}/${scene.terrain.file}` };
+}
+
+/**
+ * 一样摆件、一条点缀规则也没有写的沙盘：还在做，先只有地面。这样的沙盘上没有小模型，“每一节都有模型”的几条在它上面
+ * 查的是“一个模型也没有”。它只能是还在做的（在 tests/support/pendingTables.ts 的表里，不发布）：
+ * 不在那张表里的沙盘要是一样东西也没有摆，这里停下来说。
+ */
+export function bareTable(key: string, pending: readonly string[] = MADE_FILES_PENDING): boolean {
+  const { scene } = realSceneFile(key);
+  const bare = scene.things.length === 0 && scene.dressing.length === 0;
+  if (bare && !isPending(key, pending)) throw new Error(`${key} 一样摆件、一条点缀规则也没有写，又不在“还没做出来”的表里（tests/support/pendingTables.ts）：发布出去的沙盘上不能什么也没有`);
+  return bare;
 }
 
 /** 取一座沙盘：读场景和地形文件，算出地面。 */

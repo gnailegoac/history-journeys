@@ -211,7 +211,7 @@ describe('场景里决定画面的那一部分的记号（pictureKey）', () => 
       moved.sections[0].camera.bearing += 1;
       expect(pictureKey(moved), path).not.toBe(key);
       const reworded = JSON.parse(JSON.stringify(scene)) as TableScene;
-      // 改一句依据（站点沙盘上是头一样摆件的，全程沙盘上是头一趟路头一截的）、一句题记、一条题签上的字
+      // 改一句依据（站点沙盘上是头一样摆件的——一样也没有摆的沙盘，改头一个地名点的；全程沙盘上是头一趟路头一截的）、一句题记、一条题签上的字
       if (reworded.level === 'route') {
         reworded.roads.journeys[0].parts[0].basis += '（补一句）';
         reworded.roads.journeys[0].parts[0].note = '改一句说明';
@@ -220,7 +220,8 @@ describe('场景里决定画面的那一部分的记号（pictureKey）', () => 
         // 全程沙盘自己的出处和“用了谁的数据”：改一条的写法、添一条，十八张图都不该算成旧的
         reworded.sources[0].cite += '（改了写法）';
         reworded.credits.push('再加一条');
-      } else reworded.things[0].basis += '（补一句）';
+      } else if (reworded.things.length > 0) reworded.things[0].basis += '（补一句）';
+      else reworded.places[0].basis += '（补一句）';
       reworded.sections[0].line += '！';
       reworded.strips[0].text = '改';
       expect(pictureKey(reworded), path).toBe(key);

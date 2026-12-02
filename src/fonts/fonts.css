@@ -30,6 +30,13 @@
   font-display: swap;
 }
 @font-face {
+  font-family: 'Yanlu Song goethe weimar-1';
+  src: url('./scopes/yanlu-song-goethe-weimar-1.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
   font-family: 'Yanlu Sans su-shi';
   src: url('./scopes/yanlu-sans-su-shi.woff2') format('woff2');
   font-weight: 500;
@@ -79,6 +86,7 @@
   font-display: swap;
 }
 :root[data-fonts='goethe'] { --own-sans: 'Yanlu Sans goethe'; --own-song: 'Yanlu Song goethe'; }
+:root[data-fonts='goethe'][data-fonts-unit='weimar-1'] { --own-song: 'Yanlu Song goethe weimar-1'; }
 :root[data-fonts='su-shi'] { --own-sans: 'Yanlu Sans su-shi'; --own-song: 'Yanlu Song su-shi'; }
 :root[data-fonts='su-shi'][data-fonts-unit='meishan'] { --own-song: 'Yanlu Song su-shi meishan'; }
 :root[data-fonts='su-shi'][data-fonts-unit='xuzhou'] { --own-song: 'Yanlu Song su-shi xuzhou'; }

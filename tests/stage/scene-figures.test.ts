@@ -38,7 +38,7 @@ import { FULL_QUALITY, REDUCED_QUALITY } from '../../src/stage/three/quality';
 import { placeCamera } from '../../src/stage/three/rig';
 import { styleFor } from './support/styles';
 import type { StageInsets } from '../../src/stage/types';
-import { realScene, realSceneKeys } from './support/realScenes';
+import { bareTable, realScene, realSceneKeys } from './support/realScenes';
 import type { RealScene } from './support/realScenes';
 import { STANDARD_PANES } from './support/standardPanes';
 
@@ -520,9 +520,14 @@ describe.each(realSceneKeys())('%s：模型跟着远近变的时候', (key) => {
       };
       visit(models.group);
     }
-    expect(checked).toBeGreaterThan(10000);
-    // 收掉的只是很少的几样（篱笆、水边的一小段院墙），不是成片的东西
-    expect(sunk).toBeLessThan(checked * 0.01);
+    // 一样东西也没有摆的沙盘（还在做的，先只有地面；见 support/realScenes.ts 的 bareTable）：没有顶点可查，一个也没有查到。别的沙盘查到的过万
+    if (bareTable(key)) {
+      expect([checked, sunk]).toEqual([0, 0]);
+    } else {
+      expect(checked).toBeGreaterThan(10000);
+      // 收掉的只是很少的几样（篱笆、水边的一小段院墙），不是成片的东西
+      expect(sunk).toBeLessThan(checked * 0.01);
+    }
     models.dispose();
   });
 

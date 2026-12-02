@@ -147,11 +147,16 @@ describe('网站上显示的每一个字都在随站的字体里', () => {
     expect(absent, '找不到一个字体里没有的字来试').toBeDefined();
     if (!absent) return;
     const scoped = await plan;
-    const unit = (await texts).pages.find(isUnit);
-    expect(unit, '要有一站有自己的字体文件，这一项才试得了').toBeDefined();
-    if (!unit) return;
-    const given = scoped.pages.find((item) => item.kind === 'unit' && item.figure === unit.figure && item.stop === unit.stop);
+    const units = (await texts).pages.filter(isUnit);
+    const givenOf = (page: (typeof units)[number]) => scoped.pages.find((item) => item.kind === 'unit' && item.figure === page.figure && item.stop === page.stop);
     const files = (source: string, names: readonly string[]): string => names.filter((name) => scoped.files.find((file) => file.name === name)?.source === source).map((name) => `${name}.woff2`).join('、');
+    // 2026-12-02 以前取的是“头一个有自己的字体文件的站”（那时只有苏轼的站）。歌德的魏玛（上）有了自己的字体文件，照名字排在前面，
+    // 而他没有楷体文件：四组都试的这一段取头一个“它那位人物有楷体文件”的站（还是原来那一站）；没有楷体文件的人物的站在下面另试一遍。
+    const hasKai = (page: (typeof units)[number]): boolean => files('kai', givenOf(page)?.rest ?? []) !== '';
+    const unit = units.find(hasKai);
+    expect(unit, '要有一站有自己的字体文件、它那位人物又有楷体文件，这一项才试得了').toBeDefined();
+    if (!unit) return;
+    const given = givenOf(unit);
     for (const [group, where, what, source, names] of [
       ['kai', '徐州的题签', '用楷体排的字', 'kai', given?.rest ?? []],
       ['sans', '徐州的标题', '用黑体排的字', 'sans', given?.rest ?? []],
@@ -161,6 +166,21 @@ describe('网站上显示的每一个字都在随站的字体里', () => {
       expect(missing(withExtra(await texts, (page) => page === unit, group, absent, where), scoped), group).toEqual([
         `“${absent}”（${codeOf(absent)}，${where}里）是${unit.name}上${what}，不在这一页拿到的字体文件里（${files(source, names)}）：运行 npm run fonts，再提交。`,
       ]);
+    }
+    // 人物没有楷体文件的站（歌德的魏玛（上））：黑体、宋体的三组一样说得出；要用楷体排的字，说的是这一页一个楷体文件也没有拿到
+    for (const other of units.filter((page) => !hasKai(page))) {
+      const got = givenOf(other);
+      for (const [group, where, what, source, names] of [
+        ['kai', '徐州的题签', '用楷体排的字', 'kai', got?.rest ?? []],
+        ['sans', '徐州的标题', '用黑体排的字', 'sans', got?.rest ?? []],
+        ['rest', '徐州的正文', '不用点开就看得见的字', 'song', got?.rest ?? []],
+        ['pressed', '徐州的原文', '点开才看得见的字', 'song', [...(got?.rest ?? []), ...(got?.pressed ?? [])]],
+      ] as const) {
+        const listed = files(source, names);
+        expect(missing(withExtra(await texts, (page) => page === other, group, absent, where), scoped), `${other.name} ${group}`).toEqual([
+          `“${absent}”（${codeOf(absent)}，${where}里）是${other.name}上${what}，不在这一页拿到的字体文件里（${listed === '' ? '一个也没有' : listed}）：运行 npm run fonts，再提交。`,
+        ]);
+      }
     }
   });
 

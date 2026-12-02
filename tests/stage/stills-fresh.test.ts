@@ -18,7 +18,7 @@ import type { TableScene } from '../../src/domain/scene';
 import type { StillManifest } from '../../src/domain/stills';
 import type { Figure } from '../../src/domain/types';
 import { FAMILIES } from '../../src/stage/families';
-import { isPending } from '../support/pendingTables';
+import { MADE_FILES_PENDING, isPending } from '../support/pendingTables';
 import { pictureKey } from '../support/pictureKey';
 import { FAMILY_FOLDER, LEFT_OUT_FILES, ROUTE_LEVEL_FILES, STYLE_FILES, programKey, styleFilesIn, tableFiles } from '../support/programKey';
 import { fixtureStills } from '../support/stills-fixture';
@@ -306,6 +306,50 @@ describe('su-shi 的四座沙盘：程序里改了哪一块，旧的正好是哪
       const changed = { ...planted, [path]: "export const TINT = '#ffffff';\n" };
       expect(HIS.filter((key) => programKey(tableFiles(changed, tableUse(scenes[key])), versions) !== programKey(tableFiles(planted, tableUse(scenes[key])), versions)), path).toEqual(HIS);
     }
+  });
+});
+
+// ---------------------------------------------------------------- 歌德的两座沙盘：他的样式改了，旧的是他的，不是苏轼的
+
+describe('goethe 的两座沙盘（全程沙盘，和还在做的魏玛）：程序里改了哪一块，旧的正好是哪几座', () => {
+  /** 他的两座，和苏轼的四座（拿来对照：他的样式改了，苏轼的一座也不旧）。写着名字取。 */
+  const HIS = ['goethe/route', 'goethe/weimar-1'];
+  const OTHERS = ['su-shi/huangzhou', 'su-shi/meishan', 'su-shi/route', 'su-shi/xuzhou'];
+  const scenes = Object.fromEntries([...HIS, ...OTHERS].map((key) => [key, JSON.parse(new TextDecoder().decode(readFile(`content/figures/${key.replace('/', '/scenes/')}.json`))) as TableScene]));
+  /** 把磁盘上那一批文件换成 files 以后，这六座里哪几座的记号变了。 */
+  const staleAfter = (files: Record<string, Uint8Array | string>): string[] => {
+    const all = readProgramFiles();
+    const versions = programVersions();
+    return [...HIS, ...OTHERS].filter((key) => programKey(tableFiles(files, tableUse(scenes[key])), versions) !== programKey(tableFiles(all, tableUse(scenes[key])), versions));
+  };
+  const touched = (path: string): Record<string, Uint8Array> => {
+    const all = readProgramFiles();
+    return { ...all, [path]: new Uint8Array([...(path in all ? all[path] : readFile(path)), 0x20]) };
+  };
+
+  it('全程沙盘在要查的沙盘里，魏玛还在做（在“还没做出来”的表里）、定格图还没有拍、不在要查的里面；一家零件也不用，样式都是彩绘地形模型，只有 route 是全程沙盘', () => {
+    const checked = tables.map((table) => `${table.figureId}/${table.stopId}`);
+    expect(checked).toContain('goethe/route');
+    // 表里的沙盘“定格图旧不旧”不查；它从表里拿掉的那一天，这一句要改成两座都在
+    expect(checked.includes('goethe/weimar-1')).toBe(!MADE_FILES_PENDING.includes('goethe/weimar-1'));
+    expect(MADE_FILES_PENDING).toContain('goethe/weimar-1');
+    expect(Object.fromEntries(HIS.map((key) => [key, tableUse(scenes[key]).families]))).toEqual({ 'goethe/route': [], 'goethe/weimar-1': [] });
+    for (const key of HIS) expect(tableUse(scenes[key]).style, key).toBe('painted-relief');
+    expect(HIS.filter((key) => tableUse(scenes[key]).route)).toEqual(['goethe/route']);
+  });
+
+  it('他的样式的一个文件改一个字节：他的两座都旧（站点沙盘才用的那一半也算在全程沙盘的记号里），苏轼的四座一座也不旧', { timeout: 60_000 }, () => {
+    const his = styleFilesIn(Object.keys(readProgramFiles()), 'painted-relief');
+    // 两半各一个文件，模型跟着远近变的那张表，匣子
+    expect(his.map((path) => path.slice(path.lastIndexOf('/') + 1)).sort()).toEqual(['figure.ts', 'painted-relief-route.ts', 'painted-relief.ts', 'stand.ts']);
+    for (const path of his) expect(staleAfter(touched(path)), path).toEqual(HIS);
+    // 反过来：苏轼的样式的文件改了，他的两座不旧
+    for (const path of styleFilesIn(Object.keys(readProgramFiles()), 'song-qinglv')) expect(staleAfter(touched(path)), path).toEqual(OTHERS);
+  });
+
+  it('全程沙盘才用的那一块改一个字节：旧的是两位人物的全程沙盘，魏玛不旧；一个共用的文件改了，六座都旧', { timeout: 60_000 }, () => {
+    for (const path of ROUTE_LEVEL_FILES) expect(staleAfter(touched(path)), path).toEqual(['goethe/route', 'su-shi/route']);
+    expect(staleAfter(touched('src/stage/three/view.ts'))).toEqual([...HIS, ...OTHERS]);
   });
 });
 

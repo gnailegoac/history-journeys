@@ -686,7 +686,9 @@ describe('字体文件按范围分：仓库里真的这个网站', () => {
     const by = pageTexts(real);
     const made = planScopes(real, { joiners: '' });
     const without = (name: string, ch: string): ScopePlan => ({ ...made, files: made.files.map((item) => (item.name === name ? { ...item, characters: item.characters.replace(ch, '') } : item)) });
-    const unit = made.files.find((item) => item.unit !== null && item.role === 'rest');
+    // 2026-12-02 以前取的是“头一个站的文件”（那时只有苏轼的站有）。歌德的魏玛（上）有了自己的文件，照名字排在前面，而他没有楷体文件：
+    // 下面“人物的黑体、楷体里少一个字”两样都要试，所以取头一个“它那位人物有楷体文件”的站的文件（还是原来那一个）。
+    const unit = made.files.find((item) => item.unit !== null && item.role === 'rest' && made.files.some((other) => other.scope === item.scope && other.source === 'kai'));
     expect(unit).toBeDefined();
     if (!unit) return;
     // 这一站的文件里的一个字，人物自己的文件里也有的（范围之间不借：拿掉它，这一站的页面就少了这个字）

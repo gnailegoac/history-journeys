@@ -20,6 +20,7 @@ import { expect, test } from '@playwright/test';
 import type { CDPSession, Page } from '@playwright/test';
 import { fontsReady, foldBodiesReady, realUrl, stagePane } from './helpers';
 import { FONT_RECORD, SONG, debugger_, fileOfFont, fontsOfRuns, holdFonts, isShipped, ownOf, pageFiles, recorded, watchFonts } from './fontHelpers';
+import { MADE_FILES_PENDING } from '../support/pendingTables';
 import { readBytes } from '../support/readBytes';
 
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -41,14 +42,22 @@ const FIGURES = (JSON.parse(utf8.decode(readBytes('content/figures/index.json'))
 /** 这一站有没有自己的字体文件（记录里有它那一项）。 */
 const isUnit = (figure: string, stop: string): boolean => FONT_RECORD.pages.some((page) => page.kind === 'unit' && page.figure === figure && page.unit === stop);
 
+/**
+ * 这一站的沙盘是不是还在做、定格图还没有拍（tests/support/pendingTables.ts 的表里的，如歌德的魏玛（上））。
+ * 这样的站有自己的字体文件（它的场景文件已经在 content/ 里），可是只放图片的时候它的栏里没有图片可放。
+ */
+const isPendingTable = (figure: string, stop: string): boolean => MADE_FILES_PENDING.includes(`${figure}/${stop}`);
+
 /** 每一种页面各一个地址：首页；每位人物的人物页、他有自己的文件的每一站、没有自己的文件的头一站；“来源”页；三种不是哪一页的地址。 */
-const ADDRESSES: { label: string; hash: string; kind: 'pane' | 'sources' | 'missing'; written: boolean }[] = [
+const ADDRESSES: { label: string; hash: string; kind: 'pane' | 'sources' | 'missing'; written: boolean; pending?: boolean }[] = [
   { label: '首页', hash: '#/', kind: 'pane', written: false },
   ...FIGURES.flatMap((figure) => {
     const bare = figure.stops.find((stop) => !isUnit(figure.id, stop.id));
     return [
       { label: `${figure.id} 的人物页`, hash: `#/${figure.id}`, kind: 'pane' as const, written: false },
-      ...figure.stops.filter((stop) => isUnit(figure.id, stop.id)).map((stop) => ({ label: `${figure.id} 的 ${stop.id}（有自己的字体文件）`, hash: `#/${figure.id}/${stop.id}`, kind: 'pane' as const, written: stop.status === 'complete' })),
+      ...figure.stops
+        .filter((stop) => isUnit(figure.id, stop.id))
+        .map((stop) => ({ label: `${figure.id} 的 ${stop.id}（有自己的字体文件）`, hash: `#/${figure.id}/${stop.id}`, kind: 'pane' as const, written: stop.status === 'complete', pending: isPendingTable(figure.id, stop.id) })),
       ...(bare ? [{ label: `${figure.id} 的 ${bare.id}（没有自己的字体文件）`, hash: `#/${figure.id}/${bare.id}`, kind: 'pane' as const, written: false }] : []),
     ];
   }),
@@ -61,9 +70,16 @@ const ADDRESSES: { label: string; hash: string; kind: 'pane' | 'sources' | 'miss
 /** 只放图片的样子（不摆立体的沙盘，快；题签是页面摆的，和立体的那一档是同样的字）。 */
 const url = (hash: string): string => realUrl(hash, null, '&tier=still');
 
-/** 等这一页出来：有沙盘栏的等图片垫上；“来源”页等两栏；不是哪一页的等那一句话。字体到没到不管。 */
+/**
+ * 等这一页出来：有沙盘栏的等图片垫上；“来源”页等两栏；不是哪一页的等那一句话。字体到没到不管。
+ * 沙盘还在做、定格图还没有拍的一站（2026-12-02 起有这样的站：歌德的魏玛（上））：只放图片的时候栏里没有图片可垫
+ *（data-stage-picture 一直是 none），等的是文字栏里“沙盘上看的几处”那张单子出来。
+ */
 async function up(page: Page, address: (typeof ADDRESSES)[number]): Promise<void> {
-  if (address.kind === 'pane') await expect(stagePane(page)).toHaveAttribute('data-stage-picture', 'still', { timeout: 60_000 });
+  if (address.kind === 'pane' && address.pending) {
+    await expect(page.locator('.views .view-item').first()).toBeVisible({ timeout: 60_000 });
+    await expect(stagePane(page)).toHaveAttribute('data-stage-picture', 'none');
+  } else if (address.kind === 'pane') await expect(stagePane(page)).toHaveAttribute('data-stage-picture', 'still', { timeout: 60_000 });
   else if (address.kind === 'sources') {
     await expect(page.locator('.sources-list li').first()).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.sources .quiet')).toHaveCount(0);

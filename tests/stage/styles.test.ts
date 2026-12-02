@@ -7,7 +7,9 @@
 
 import { describe, expect, it } from 'vitest';
 import type { TableScene } from '../../src/domain/scene';
+import { THING_KINDS } from '../../src/domain/sceneKinds';
 import type { TableStyle } from '../../src/stage/three/internal';
+import { makeMaterials } from '../../src/stage/three/kit/materials';
 import { STYLES } from '../../src/stage/styles';
 import { loadStyle, provideStyles, wholeStyle, type StyleEntry } from '../../src/stage/three/style';
 import { STAND_REACH, STAND_REACH_Y, buildTable } from '../../src/stage/three/style/song-qinglv/stand';
@@ -113,6 +115,90 @@ describe('宋代青绿设色（song-qinglv）：从沙盘程序里搬进这种�
 
   it('全程沙盘的那一份里只有沙盘程序用的几样：给地面上色的数不在发给读者的样式里', () => {
     expect(Object.keys(song.route ?? {}).sort()).toEqual(['blank', 'reducedSegmentTimes', 'ripplePx', 'roads', 'segmentM']);
+  });
+});
+
+describe('彩绘地形模型（painted-relief）：整套——站点沙盘才用的那一半', () => {
+  const relief = styleFor('painted-relief');
+  /** 这种样式自己的几个文件，原样的字。 */
+  const FILES = import.meta.glob<string>('/src/stage/three/style/painted-relief/*.ts', { query: '?raw', import: 'default', eager: true });
+  const hex = (value: string): [number, number, number] => [parseInt(value.slice(1, 3), 16), parseInt(value.slice(3, 5), 16), parseInt(value.slice(5, 7), 16)];
+
+  it('登记表里它那一行有 load，是整套的；站点沙盘才用的三样都在，没有“同一种零件另写的抬高”；零件库要的颜色一种不少（材质造得出来）', () => {
+    expect(WHOLE_STYLE_IDS).toContain('painted-relief');
+    expect(typeof STYLES.find((row) => row.id === 'painted-relief')?.load).toBe('function');
+    expect(Object.keys(relief).sort()).toEqual(['figure', 'fogFor', 'ground', 'id', 'light', 'mistFor', 'palette', 'piece', 'route', 'stand', 'stripLift']);
+    // 缺一种颜色，零件库造材质的时候停下来说（src/stage/three/kit/materials.ts）
+    const materials = makeMaterials(relief);
+    expect(Object.keys(materials.named).length).toBeGreaterThanOrEqual(15);
+    materials.dispose();
+    // 水面和地形板要的几种
+    for (const name of ['water', 'waterDeep', 'waterCalm', 'waterCalmDeep', 'ripple', 'mist', 'fog', 'blockSide']) expect(relief.palette[name], name).toMatch(/^#[0-9a-f]{6}$/);
+    for (const [name, value] of Object.entries(relief.palette)) expect(value, name).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('模型跟着远近变的那张表十四类一类不少；题签抬多高，现有的十五种摆件一种不少', () => {
+    const song = styleFor('song-qinglv');
+    expect(Object.keys(relief.figure.rules).sort()).toEqual(Object.keys(song.figure.rules).sort());
+    expect(Object.keys(relief.figure.rules)).toHaveLength(14);
+    for (const [name, rule] of Object.entries(relief.figure.rules)) {
+      expect(rule.holdFromM, name).toBeGreaterThan(0);
+      expect(rule.maxTimes, name).toBeGreaterThanOrEqual(1);
+    }
+    expect(Object.keys(relief.stripLift).sort()).toEqual([...THING_KINDS].sort());
+    for (const kind of THING_KINDS) expect(relief.stripLift[kind], kind).toBeGreaterThan(0);
+  });
+
+  it('只有白天：整套的灯问哪一种天色、写不写月亮，给的都是那一半里的那一盏；没有云气；雾起在画得到的最远处以外', async () => {
+    const row = STYLES.find((one) => one.id === 'painted-relief');
+    if (!row) throw new Error('登记表里没有 painted-relief');
+    const half = (await row.loadRoute()).style;
+    const day = half.light('day');
+    expect(relief.light('day')).toBe(day);
+    expect(relief.light('night')).toBe(day);
+    expect(relief.light('night', { azimuth: 103, altitude: 12 })).toBe(day);
+    for (const distance of [2000, 12_000, 60_000]) {
+      expect(relief.mistFor(distance)).toBe(0);
+      expect(relief.fogFor(distance)[0]).toBeGreaterThanOrEqual(distance * 3 + 30_000);
+    }
+  });
+
+  it('地面：河谷是麦秆黄，高处是橄榄绿；共用的上色程序里青绿山水的那几样（山脚的赭色、皴、沟里的深色、山脊的提亮、最高处的一层）在这种样式里看不出来', () => {
+    const { colours, bands } = relief.ground;
+    const brightness = (value: string): number => hex(value).reduce((sum, v) => sum + v, 0);
+    // 平地的两种是麦秆黄：红比绿多，绿比蓝多；高处的橄榄绿比它暗，绿最多
+    for (const name of ['tea', 'teaWarm'] as const) {
+      const [r, g, b] = hex(colours[name]);
+      expect(r, name).toBeGreaterThan(g);
+      expect(g, name).toBeGreaterThan(b);
+    }
+    const [r, g, b] = hex(colours.shiqing);
+    expect(g).toBeGreaterThan(r);
+    expect(r).toBeGreaterThan(b);
+    expect(brightness(colours.shiqing)).toBeLessThan(brightness(colours.tea));
+    // 转成橄榄绿的那一带（blue）和山脚那一带（foot）是同样的两个数：山脚那一带管着四边的空绢，两带不一样，沙盘边上就有一道齐齐的印子
+    expect(bands.foot).toEqual(bands.blue);
+    expect(bands.blue[0]).toBeGreaterThan(0);
+    expect(bands.blue[1]).toBeGreaterThan(bands.blue[0]);
+    // 山腰（山脊的提亮跟着它）和最高处的两带起在比哪里都高的地方：不画
+    for (const band of [bands.green, bands.deepBlue]) expect(band[0]).toBeGreaterThan(10_000);
+    // 山脚的赭色、皴和沟里的深色、最高处的一层，都写成了橄榄绿：画在橄榄绿上看不出来
+    for (const name of ['ochre', 'ochreDeep', 'shiqingDeep'] as const) expect(colours[name], name).toBe(colours.shiqing);
+    // 头一版不画田：三种田的颜色、四边的空绢都是平地的麦秆黄
+    for (const name of ['fieldA', 'fieldB', 'fieldC', 'blank'] as const) expect(colours[name], name).toBe(colours.tea);
+  });
+
+  it('站点沙盘才用的那一半的两个文件里，注释以外没有一个汉字（程序里原样写着的字都算进每一页都下载的字体）', () => {
+    const names = Object.keys(FILES).map((path) => path.slice(path.lastIndexOf('/') + 1)).sort();
+    expect(names).toEqual(['figure.ts', 'painted-relief-route.ts', 'painted-relief.ts', 'stand.ts']);
+    // 匣子的那个文件里本来有一句给读者的话（浏览器画不出来的时候说的），那几个字早就在字体里；这里查的是后添的两个文件
+    for (const name of ['painted-relief.ts', 'figure.ts']) {
+      const text = FILES[`/src/stage/three/style/painted-relief/${name}`];
+      expect(text, name).toBeTypeOf('string');
+      // 去掉注释（一行的和一段的），剩下的是程序：里面不该有汉字
+      const code = text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+      expect(code.match(/[㐀-鿿]/g) ?? [], name).toEqual([]);
+    }
   });
 });
 

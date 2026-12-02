@@ -59,6 +59,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { CDPSession, Page, Route } from '@playwright/test';
 import { expectRealTable, expectStageAt, expectRoute, fakeUrl, firstStopWithScene, firstWrittenStop, foldBodiesReady, fontsReady, headingsOf, openFigureWithTable, realUrl, routeOnDisk, sceneOnDisk, scrollToBottom, scrollToSection, stagePane, stripsOf } from './helpers';
+import { MADE_FILES_PENDING } from '../support/pendingTables';
 import { namesIn, readBytes } from '../support/readBytes';
 import type { ItineraryBar } from '../../src/domain/itinerary';
 import { SHIPPED_FONTS } from '../../src/fonts/shipped';
@@ -509,9 +510,16 @@ test('走一遍网站：每一个字都是随站的字体画的，黑体的只�
     for (const hash of [`#/${card.id}`, ...stopIds.map((stop) => `#/${card.id}/${stop}`)]) {
       await page.goto('about:blank');
       await page.goto(realUrl(hash, null, '&tier=still'));
-      await expect(stagePane(page)).toHaveAttribute('data-stage-picture', 'still', { timeout: 60_000 });
-      // 题签：竖着的纸条（.strip），或者平着的纸条（.strip-slip）
-      await expect.poll(() => page.locator('.stage-pane .strip, .stage-pane .strip-slip').evaluateAll((strips) => strips.filter((strip) => getComputedStyle(strip).visibility === 'visible').length), { message: `${hash}：只放图片的时候题签该挂出来` }).toBeGreaterThan(0);
+      if (MADE_FILES_PENDING.includes(hash.slice(2))) {
+        // 沙盘还在做、定格图还没有拍的一站（tests/support/pendingTables.ts 的表里的，2026-12-02 起有歌德的魏玛（上））：
+        // 只放图片的时候栏里没有图片可垫，也就没有题签；等的是文字栏里“沙盘上看的几处”那张单子。页面上的字照样一段一段查
+        await expect(page.locator('.views .view-item').first()).toBeVisible({ timeout: 60_000 });
+        await expect(stagePane(page)).toHaveAttribute('data-stage-picture', 'none');
+      } else {
+        await expect(stagePane(page)).toHaveAttribute('data-stage-picture', 'still', { timeout: 60_000 });
+        // 题签：竖着的纸条（.strip），或者平着的纸条（.strip-slip）
+        await expect.poll(() => page.locator('.stage-pane .strip, .stage-pane .strip-slip').evaluateAll((strips) => strips.filter((strip) => getComputedStyle(strip).visibility === 'visible').length), { message: `${hash}：只放图片的时候题签该挂出来` }).toBeGreaterThan(0);
+      }
       await look(`${hash}，只放图片，刚打开`, 20);
       // 都点开：“说明”（照着按钮的位置点，像手指那样），凭据和原文，小注
       const note = page.locator('.stage-pane .stage-note-button');

@@ -67,6 +67,55 @@ const legendLines = (pictures: boolean): string[] => {
 
 const READY_MS = 120_000;
 const SECTION_MS = 60_000;
+/** 真的沙盘的测试收尾时腾浏览器，三步合起来最多等这么久（见 leaveBrowserFree）。 */
+const FREE_MS = 180_000;
+
+/**
+ * 真的沙盘的测试收尾时叫：把摆着沙盘的这一页关掉，等它真的没了，再在同一个浏览器里开一页空白页，等它画出两帧再关掉。
+ * 缘故：发布流程的机器上（软件渲染），这份测试里真的沙盘的一条跑完以后，紧跟着的那一条两回都卡在“给它开一个新的窗口”上，
+ * 等满六十秒算超时，重跑一遍才过（2026-12-02 的两次流程：768 × 1024 的那一条跟在 1440 × 900 的后面，1024 × 768 的那一条跟在
+ * 768 × 1024 的后面）。浏览器那时候还在收拾上一座沙盘。收拾的工夫该算在摆沙盘的这一条自己头上（它自己的时限是十分钟、十五分钟），
+ * 不该算在下一条开窗口的六十秒里：所以这一条等到浏览器又答得上话、画得出帧才算完。查的东西一样没有动。
+ * 三步各用了多久印出来（只印，不查）：流程的记录里看得出浏览器是一下就腾出来了，还是等了几十秒。
+ * 三步合起来有一个自己的时限（FREE_MS）：到了时限浏览器还没有腾出来，这一条不过，话里说停在哪一步。这是一个时限，同一条测试
+ * 自己的时限是一回事（等不到就算不过），不是说浏览器该有多快：平常这三步合起来一两秒。没有它，浏览器不回来的时候这三步要等满
+ * 这一条自己的十分钟、十五分钟。它只管这三步：这一条不过以后，测试工具收拾这一条开的窗口另有一段时限（同这一条自己的时限
+ * 一样长），浏览器真的不回来的话那一段还会再等，这里没有管，也没有试过。
+ */
+async function leaveBrowserFree(page: Page): Promise<void> {
+  const context = page.context();
+  const started = Date.now();
+  let at = '关掉摆着沙盘的那一页';
+  const steps = (async (): Promise<void> => {
+    await page.close();
+    await expect.poll(() => context.pages().length, { message: '摆着沙盘的那一页关掉了', timeout: READY_MS }).toBe(0);
+    const closed = Date.now();
+    at = '开一页空白页';
+    const blank = await context.newPage();
+    await blank.goto('about:blank');
+    const opened = Date.now();
+    at = '等空白页画出两帧';
+    const frames = await blank.evaluate(() => new Promise<number>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(2)))));
+    expect(frames, '浏览器又画得出帧了').toBe(2);
+    const drawn = Date.now();
+    await blank.close();
+    console.log(`腾浏览器：关掉摆着沙盘的那一页 ${closed - started} 毫秒，开出一页空白页 ${opened - closed} 毫秒，画出两帧 ${drawn - opened} 毫秒`);
+  })();
+  // 时限先到的话，这三步后来再出的错不另报一回
+  steps.catch(() => undefined);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`摆着真的沙盘的那一页关掉以后，等了 ${FREE_MS / 1000} 秒，浏览器还没有腾出来（停在“${at}”这一步）`)),
+      FREE_MS,
+    );
+  });
+  try {
+    await Promise.race([steps, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** 取一小块程序的请求：构建出来的叫 <名字>-<一串字符>.js，开发服务上是源文件。 */
 const chunk = (name: string): RegExp => new RegExp(`/${name}(-[\\w-]{8})?\\.(js|ts|tsx)(\\?.*)?$`);
 const BAR_CHUNK = chunk('TimeBar');
@@ -591,6 +640,7 @@ test.describe('歌德的时间轴和小像', () => {
       const stopped = await now();
       await expect.poll(async () => [await now(), await now()], { message: '停住以后圆钮不动' }).toEqual([stopped, stopped]);
       expect(problems).toEqual([]);
+      await leaveBrowserFree(page);
     });
   }
 
@@ -641,6 +691,7 @@ test.describe('歌德的时间轴和小像', () => {
       }
       console.log(`歌德的小像不站在按钮后面（真的沙盘，完整的一档）：\n${lines.join('\n')}`);
       expect(problems).toEqual([]);
+      await leaveBrowserFree(page);
     });
   }
 

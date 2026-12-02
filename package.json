@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "validate": "vitest run tests/content",
-    "test": "vitest run tests/unit tests/stage tests/fonts tests/tools/bake-ground.test.ts tests/tools/make-fonts.test.ts tests/tools/route-tools.test.ts",
+    "test": "vitest run tests/unit tests/stage tests/fonts tests/tools/bake-ground.test.ts tests/tools/make-fonts.test.ts tests/tools/route-tools.test.ts tests/tools/town-terrain.test.ts",
     "test:e2e": "playwright test",
     "check:size": "vitest run tests/build --silent=false",
     "check": "npm run typecheck && npm run validate && npm run test && npm run build && npm run check:size",
@@ -23,6 +23,7 @@
     "route:map": "vitest run tests/tools/route-tools.test.ts --mode map --reporter=verbose",
     "route:bank": "vitest run tests/tools/route-tools.test.ts --mode bank --reporter=verbose",
     "route:camera": "vitest run tests/tools/route-tools.test.ts --mode camera --reporter=verbose",
+    "town:terrain": "vitest run tests/tools/town-terrain.test.ts --mode town-terrain --reporter=verbose",
     "stills": "playwright test -c playwright.stills.config.ts"
   },
   "dependencies": {

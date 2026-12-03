@@ -225,4 +225,117 @@ describe('浏览器端到端测试的三份：真的文件、真的单子、发�
     const { problems } = partsInPipeline(new TextDecoder().decode(readFileSync('.github/workflows/deploy.yml')));
     expect(problems, '照每一句说的改 .github/workflows/deploy.yml 里 e2e 那一段').toEqual([]);
   });
+
+  it('换几种写法也读得出来、守得住：步骤的“-”同 steps 齐头、“-”自己占一行；哪一步里也读不到跑测试的命令算毛病；整段带着 if: failure() 算毛病；needs 里的 pre-e2e 不算 e2e；只在行尾注释里提到的 E2E_PART 不算；跑测试的那一步上许写 id 和 timeout-minutes；真的文件只把步骤往左挪齐，照样没有毛病', () => {
+    const job = (steps: string[], more: string[] = [], build: string[] = ['    needs: [check, e2e]']): string =>
+      ['jobs:', '  e2e:', '    name: x', ...more, '    strategy:', '      matrix:', '        part: [1, 2, 3]', '    env:', '      E2E_PART: ${{ matrix.part }}', '    steps:', ...steps, '  build:', ...build, '    steps:', '      - run: npm run build'].join('\n');
+    const said = (steps: string[], more: string[] = [], build?: string[]): string[] => partsInPipeline(job(steps, more, build)).problems;
+    const test = ['      - name: t', '        run: npm run test:e2e'];
+    const keep = ['      - name: keep', '        if: failure()', '        uses: x'];
+    const only = '跑测试的那一步只许写 name、run 和 env，这里还有：';
+    /** 步骤往左挪两格：“-”同 steps 齐头。 */
+    const left = (steps: string[]): string[] => steps.map((line) => line.slice(2));
+
+    // 整段自己带着“if: failure()”（键带不带引号）：前面的段都过了，这一段整段跳过
+    const whole = 'e2e 那一段自己带着';
+    expect(said([...test, ...keep], ['    if: failure()'])).toEqual([expect.stringContaining(`${whole}“if: failure()”`)]);
+    expect(said([...test, ...keep], ['    "if": failure()   # 只在不过的时候'])).toEqual([expect.stringContaining(`${whole}“"if": failure()”`)]);
+    // 写在步骤后面也是这一段自己的
+    expect(partsInPipeline(job([...left(test), '    if: failure()'])).problems).toEqual([expect.stringContaining(`${whole}“if: failure()”`)]);
+
+    // build 的 needs 里一项要正好是 e2e：名字里带着 e2e 的另一段不算
+    const needs = 'build 那一段的 needs 里没有 e2e';
+    expect(said([...test], [], ['    needs: [check, pre-e2e]'])).toEqual([expect.stringContaining(needs)]);
+    expect(said([...test], [], ['    needs:', '      - check', '      - pre-e2e'])).toEqual([expect.stringContaining(needs)]);
+    expect(said([...test], [], ['    needs: pre-e2e'])).toEqual([expect.stringContaining(needs)]);
+    expect(said([...test], [], ['    needs: [check, "e2e"]   # 两段都等'])).toEqual([]);
+    expect(said([...test], [], ['    needs:', '    - check', "    - 'e2e'"])).toEqual([]);
+
+    // “-”自己占一行，键写在下面：照样是一步
+    expect(said(['      -', '        name: t', '        run: npm run test:e2e', ...keep])).toEqual([]);
+    expect(said(['      -', '        name: t', '        if: failure()', '        run: npm run test:e2e', ...keep])).toEqual([expect.stringContaining(`${only}if`)]);
+    expect(said(['      -   # 跑测试', '        name: t', '        continue-on-error: true', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}continue-on-error`), expect.stringContaining('e2e 那一段里有 continue-on-error')]);
+
+    // 步骤的“-”同 steps 齐头：照样一步一步读
+    expect(partsInPipeline(job(left([...test, ...keep]))).problems).toEqual([]);
+    expect(partsInPipeline(job(left(['      - name: t', '        if: failure()', '        run: npm run test:e2e', ...keep]))).problems).toEqual([expect.stringContaining(`${only}if`)]);
+    expect(partsInPipeline(job(left(['      - name: t', "        shell: bash -c 'true'", '        working-directory: docs', '        run: npm run test:e2e']))).problems).toEqual([expect.stringContaining(`${only}shell、working-directory`)]);
+
+    // 哪一步里也读不到跑测试的命令：算毛病，有它自己的一句
+    const none = 'e2e 那一段的 steps 下面没有读到跑测试的那一步';
+    // 命令写在了步骤外面（那一行自己挑不出毛病）
+    expect(said(['      - run: npm ci'], ['    defaults:', '      run: npm run test:e2e'])).toEqual([expect.stringContaining(none)]);
+    // 这一段没有 steps
+    expect(partsInPipeline(['jobs:', '  e2e:', '    strategy:', '      matrix:', '        part: [1, 2, 3]', '    env:', '      E2E_PART: ${{ matrix.part }}', '    run: npm run test:e2e', '  build:', '    needs: e2e'].join('\n')).problems).toEqual([expect.stringContaining(none)]);
+    // 步骤里一回也没有跑测试：两句都说
+    expect(said(['      - run: npm run check'])).toEqual([expect.stringContaining('e2e 那一段里跑测试的命令要正好是一回'), expect.stringContaining(none)]);
+
+    // 只在行尾的注释里提到 E2E_PART：不算一回；写在命令里的（这一行带着引号、反斜杠或者“$”）照样算
+    expect(said(['      - run: npm ci   # E2E_PART 取哪一份', ...test])).toEqual([]);
+    expect(said([...test], ['    timeout-minutes: 40 # 每一份（E2E_PART）各有四十分钟'])).toEqual([]);
+    const twice = 'e2e 那一段里 E2E_PART 写了 2 回';
+    expect(said(["      - run: echo 'a # b'; echo E2E_PART=1 >> $GITHUB_ENV", ...test]).map((line) => line.slice(0, 24))).toEqual([twice]);
+    expect(said(['      - run: echo \\ # ; echo E2E_PART=1 >> /tmp/env', ...test]).map((line) => line.slice(0, 24))).toEqual([twice]);
+    expect(said(['      - run: echo E2E_PART=1 >> env.txt   # 写进去', ...test]).map((line) => line.slice(0, 24))).toEqual([twice]);
+
+    // 跑测试的那一步上许写 id 和 timeout-minutes；别的照旧不许
+    expect(said(['      - name: t', '        id: e2e', '        timeout-minutes: 30', '        run: npm run test:e2e', '        env:', '          CI: true', ...keep])).toEqual([]);
+    expect(said(['      - id: e2e', '        run: npm run test:e2e'])).toEqual([]);
+    expect(said(['      - name: t', '        id: e2e', '        uses: x', '        run: npm run test:e2e'])).toEqual([expect.stringContaining(`${only}uses`)]);
+
+    // 真的文件：e2e 那一段的步骤整个往左挪，“-”同 steps 齐头，别的一个字不动——照样三份、从矩阵取、没有毛病
+    const real = new TextDecoder().decode(readFileSync('.github/workflows/deploy.yml')).split(/\r?\n/);
+    const from = real.findIndex((line) => /^\s+e2e\s*:/.test(line));
+    const stepsAt = real.findIndex((line, i) => i > from && /^\s+steps\s*:/.test(line));
+    const indent = (line: string): number => line.length - line.trimStart().length;
+    const shift = indent(real[stepsAt + 1]) - indent(real[stepsAt]);
+    let moved = 0;
+    for (let i = stepsAt + 1; i < real.length && (real[i].trim() === '' || indent(real[i]) > indent(real[stepsAt])); i += 1) {
+      if (real[i].trim() === '') continue;
+      real[i] = real[i].slice(shift);
+      moved += 1;
+    }
+    expect(shift).toBeGreaterThan(0);
+    expect(moved).toBeGreaterThan(10);
+    expect(real[stepsAt + 1].startsWith(`${' '.repeat(indent(real[stepsAt]))}- `)).toBe(true);
+    expect(partsInPipeline(real.join('\n'))).toEqual({ parts: [...E2E_PARTS], fromMatrix: true, problems: [] });
+  });
+
+  it('又收紧的四处：跑测试的命令接着往下写的一行算带了参数；一行里有“`”的，提到 E2E_PART 整行都算；e2e 那一段里提到 E2E_BASE_URL 的一行算毛病；needs 折到下一行的 [check, e2e] 照样认', () => {
+    const job = (steps: string[], env: string[] = [], build: string[] = ['    needs: [check, e2e]']): string =>
+      ['jobs:', '  e2e:', '    name: x', '    strategy:', '      matrix:', '        part: [1, 2, 3]', '    env:', '      E2E_PART: ${{ matrix.part }}', ...env, '    steps:', ...steps, '  build:', ...build, '    steps:', '      - run: npm run build'].join('\n');
+    const said = (steps: string[], env: string[] = [], build?: string[]): string[] => partsInPipeline(job(steps, env, build)).problems;
+    const test = ['      - name: t', '        run: npm run test:e2e'];
+    const keep = ['      - name: keep', '        if: failure()', '        uses: x'];
+    /** 步骤往左挪两格：“-”同 steps 齐头。 */
+    const left = (steps: string[]): string[] => steps.map((line) => line.slice(2));
+
+    // 一、命令那一行的下一行缩得比这一步的键深：是命令接着往下写的，算在说命令的那一句下面
+    const command = 'e2e 那一段里跑测试的命令要正好是一回“run: npm run test:e2e”，不带别的参数';
+    expect(said([...test, '          || true', ...keep])).toEqual([expect.stringContaining(`${command}（现在是：run: npm run test:e2e ｜ || true）`)]);
+    expect(said([...test, '          -- --grep zzzz --pass-with-no-tests', ...keep])).toEqual([expect.stringContaining(`${command}（现在是：run: npm run test:e2e ｜ -- --grep zzzz --pass-with-no-tests）`)]);
+    expect(said(['      - run: npm run test:e2e', '          -- --reporter=line   # 换一种报告', '        name: t'])).toEqual([expect.stringContaining(`${command}（现在是：- run: npm run test:e2e ｜ -- --reporter=line）`)]);
+    // “-”自己占一行、“-”同 steps 齐头的写法上也一样
+    expect(said(['      -', '        name: t', '        run: npm run test:e2e', '          || true'])).toEqual([expect.stringContaining(command)]);
+    expect(partsInPipeline(job(left([...test, '          || true', ...keep]))).problems).toEqual([expect.stringContaining(command)]);
+    // 命令后面同这一步的键齐头的一行是这一步的另一个键，不是接着写的
+    expect(said([...test, '        env:', '          CI: true', ...keep])).toEqual([]);
+
+    // 二、一行里有“`”：行尾的“#”看不准是不是注释，这一行提到 E2E_PART 就算一回
+    expect(said(['      - uses: x', '        with:', '          script: |', '            /* # */ core.exportVariable(`E2E_PART`, `1`)', ...test]).map((line) => line.slice(0, 24))).toEqual(['e2e 那一段里 E2E_PART 写了 2 回']);
+
+    // 三、这一段里提到 E2E_BASE_URL 的一行：写在这一段的 env、跑测试那一步的 env、别的一步的命令里都算，各有一句
+    const other = 'e2e 那一段里有一行提到 E2E_BASE_URL';
+    expect(said([...test], ['      E2E_BASE_URL: https://example.invalid/'])).toEqual([expect.stringContaining(`${other}（E2E_BASE_URL: https://example.invalid/）`)]);
+    expect(said([...test, '        env:', '          E2E_BASE_URL: https://example.invalid/'])).toEqual([expect.stringContaining(other)]);
+    expect(said(['      - run: echo E2E_BASE_URL=https://example.invalid/ >> $GITHUB_ENV', ...test])).toEqual([expect.stringContaining(other)]);
+    expect(said([...test], ['      E2E_BASE_URL: https://example.invalid/'])[0]).toContain('打开的是变量里写的那个地址');
+
+    // 四、needs 折到下一行的一个 […]：照样读成那张单子；里面没有 e2e 的照样算毛病
+    const needs = 'build 那一段的 needs 里没有 e2e';
+    expect(said([...test], [], ['    needs:', '      [check, e2e]'])).toEqual([]);
+    expect(said([...test], [], ['    needs:', '      [check, "e2e"]   # 两段都等'])).toEqual([]);
+    expect(said([...test], [], ['    needs:', '      [check, pre-e2e]'])).toEqual([expect.stringContaining(`${needs}（现在是：needs: [check, pre-e2e]）`)]);
+    expect(said([...test], [], ['    needs:', '      [check]   # e2e'])).toEqual([expect.stringContaining(needs)]);
+  });
 });
